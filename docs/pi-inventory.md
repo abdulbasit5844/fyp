@@ -11,7 +11,7 @@ not listed here is stock Raspberry Pi OS.
 | Board | Raspberry Pi 4 Model B Rev 1.5 |
 | Boot / system disk | SanDisk Extreme portable SSD 1 TB on USB (`/dev/sda`); no SD card |
 | Camera | OV5647 on the CSI port (`/dev/video0`, picamera2) |
-| GPS | NMEA module on the GPIO UART, read from `/dev/serial0` (`DMS_GPS_PORT`) |
+| GPS | NMEA module on the GPIO UART, read from `/dev/serial0` (`DMS_GPS_PORT`), 9600 baud. **Not fitted yet**: wire GPS TX → GPIO15/RXD (pin 10), GPS RX → GPIO14/TXD (pin 8), VCC, GND |
 | Buzzer, LED, button | GPIO (gpiozero) |
 
 ## Operating system
@@ -122,7 +122,7 @@ If the owner password is lost: `cd ~/dms/backend && npm run reset-password -- ow
 | Setting | State on 3 Dec 2026 | Needed for |
 |---|---|---|
 | Camera: `camera_auto_detect=1` in `config.txt` | on | OV5647 |
-| Serial port hardware on, serial login console off (`raspi-config nonint do_serial_hw 0`, `do_serial_cons 1`; gives `enable_uart=1` and removes `console=serial0` from `cmdline.txt`) | **off: `/dev/serial0` is missing** | GPS. Without it escalations say "no GPS fix" |
+| Serial port hardware on, serial login console off (`raspi-config nonint do_serial_hw 0`, `do_serial_cons 1`; gives `enable_uart=1` and removes `console=serial0` from `cmdline.txt`) | on since 3 Dec 2026 (`/dev/serial0` → `ttyS0`); backups `config.txt.bak-gps`, `cmdline.txt.bak-gps` | GPS. Without a module, escalations say "no GPS fix" |
 | Bootloader EEPROM up to date (`sudo rpi-eeprom-update -a`) | update pending | reliable USB-SSD boot |
 | `/boot/firmware` mounted read-only, rw only during apt (power-loss protection) | not done | survives power cuts |
 | UPS HAT + safe shutdown on power loss | not fitted | survives power cuts in the car |
