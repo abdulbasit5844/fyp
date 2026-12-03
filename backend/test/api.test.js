@@ -435,3 +435,70 @@ test('active alerts and live events carry the driver name', async () => {
   const active = (await api('GET', '/api/events/active', { token: state.token })).body;
   assert.equal(active.find((e) => e.driver?.displayName === 'Basit')?.status, 'active');
 });
+
+test('owner deletes selected events or the whole log, with clip files; alerts in progress stay', async () => {
+  // A fresh owner with their own unit, so other tests' data is untouched.
+  const owner = (await api('POST', '/api/auth/register', { body: { name: 'Del', email: 'del@x.com', password: 'password123' } })).body;
+  const token = owner.accessToken;
+  await edge('pi-del', 'status', { online: true, state: 'safe' });
+  assert.equal((await api('POST', '/api/devices', { token, body: { deviceId: 'pi-del', name: 'Del car' } })).status, 201);
+
+  const at = (s) => new Date(Date.now() - s * 1000).toISOString();
+  for (const [id, type, sev, ago] of [['d1', 'drowsiness', 'critical', 50], ['d2', 'yawning', 'warning', 40],
+    ['d3', 'inattention', 'warning', 30], ['d4', 'drowsiness', 'critical', 20]]) {
+    await edge('pi-del', 'event', { eventId: id, type, severity: sev, detectedAt: at(ago) });
+    if (id !== 'd4') await edge('pi-del', 'event/resolve', { eventId: id });
+  }
+  await edge('pi-del', 'event/ack', { eventId: 'd1' });
+  const files = {};
+  for (const id of ['d1', 'd2', 'd3']) {
+    files[id] = path.join(clipsDir, `${id}.mp4`);
+    fs.writeFileSync(files[id], Buffer.alloc(2000, 1));
+    await edge('pi-del', 'clip', { eventId: id, filePath: files[id], sizeBytes: 2000, status: 'available' });
+  }
+
+  let r = await api('GET', '/api/events/storage', { token });
+  assert.deepEqual(r.body, { events: 4, clips: 3, clipBytes: 6000 });
+  const byType = async (t) => (await api('GET', `/api/events?type=${t}`, { token })).body.items;
+  const [yawn] = await byType('yawning');
+
+  // Family members and guests cannot delete the owner's log.
+  await api('POST', '/api/users/members', { token, body: { name: 'Fam', email: 'fam-del@x.com', password: 'password123', role: 'family' } });
+  const fam = (await api('POST', '/api/auth/login', { body: { email: 'fam-del@x.com', password: 'password123' } })).body;
+  assert.equal((await api('POST', '/api/events/delete', { token: fam.accessToken, body: { all: true } })).status, 403);
+
+  assert.equal((await api('POST', '/api/events/delete', { token, body: {} })).status, 400);
+  assert.equal((await api('POST', '/api/events/delete', { token, body: { ids: [] } })).status, 400);
+
+  // Delete one selected event: its record, clip record and file go.
+  r = await api('POST', '/api/events/delete', { token, body: { ids: [yawn.id] } });
+  assert.deepEqual(r.body, { deleted: 1, clipsDeleted: 1, bytesFreed: 2000, keptActive: 0 });
+  assert.equal(fs.existsSync(files.d2), false, 'clip file removed from disk');
+  assert.equal((await api('GET', `/api/events/${yawn.id}`, { token })).status, 404);
+
+  // Someone else's ids are ignored.
+  const other = (await api('GET', '/api/events?limit=1', { token: state.token })).body.items[0];
+  r = await api('POST', '/api/events/delete', { token, body: { ids: [other.id] } });
+  assert.equal(r.body.deleted, 0);
+  assert.equal((await api('GET', `/api/events/${other.id}`, { token: state.token })).status, 200);
+
+  // Delete with a filter: only critical events; the active one (d4) is kept.
+  r = await api('POST', '/api/events/delete', { token, body: { all: true, severity: 'critical' } });
+  assert.deepEqual(r.body, { deleted: 1, clipsDeleted: 1, bytesFreed: 2000, keptActive: 1 });
+  assert.equal(fs.existsSync(files.d1), false);
+  assert.equal(fs.existsSync(files.d3), true, 'the warning was not selected');
+
+  // Clear everything left.
+  r = await api('POST', '/api/events/delete', { token, body: { all: true } });
+  assert.equal(r.body.deleted, 1);
+  assert.equal(r.body.keptActive, 1);
+  r = await api('GET', '/api/events', { token });
+  assert.deepEqual(r.body.items.map((e) => e.status), ['active']);
+
+  // A clip that finishes saving after its event was deleted does not stay on disk.
+  const late = path.join(clipsDir, 'late.mp4');
+  fs.writeFileSync(late, Buffer.alloc(10));
+  await edge('pi-del', 'clip', { eventId: 'd2', filePath: late, status: 'available' });
+  assert.equal(fs.existsSync(late), false);
+  assert.deepEqual((await api('GET', '/api/events/storage', { token })).body, { events: 1, clips: 0, clipBytes: 0 });
+});

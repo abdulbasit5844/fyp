@@ -1,4 +1,3 @@
-
 import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -8,11 +7,14 @@ import '../api/api_client.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../photo_cache.dart';
+import '../state/auth_state.dart';
+import '../state/live_state.dart';
 import '../widgets.dart';
 import 'video_screen.dart';
 
 /// Paginated event log, newest first (FR7.1), with type/severity filters and
-/// tap-to-expand details including the recorded clip.
+/// tap-to-expand details including the recorded clip. The owner can delete
+/// selected events or the whole log (with the video clips on the Pi) to free storage.
 class EventsScreen extends StatefulWidget {
   const EventsScreen({super.key});
 
@@ -27,6 +29,16 @@ class _EventsScreenState extends State<EventsScreen> {
   bool _loading = false;
   String? _error, _type, _severity;
 
+  // Selection mode (owner only): tap events to pick them, then delete.
+  bool _selecting = false;
+  final _selected = <String>{};
+  bool _deleting = false;
+
+  /// From GET /events/storage: {events, clips, clipBytes}.
+  Map<String, dynamic>? _storage;
+
+  bool get _filtered => _type != null || _severity != null;
+
   @override
   void initState() {
     super.initState();
@@ -40,7 +52,99 @@ class _EventsScreenState extends State<EventsScreen> {
     _items.clear();
     _page = 0;
     _pages = 1;
+    _selected.clear();
+    _loadStorage();
     await _loadMore();
+  }
+
+  Future<void> _loadStorage() async {
+    try {
+      final res = await context.read<ApiClient>().get('/events/storage');
+      if (mounted) setState(() => _storage = (res as Map).cast<String, dynamic>());
+    } catch (_) {}
+  }
+
+  void _toggle(SafetyEvent e) => setState(() {
+        if (!_selected.remove(e.id)) _selected.add(e.id);
+      });
+
+  void _startSelecting([SafetyEvent? first]) => setState(() {
+        _selecting = true;
+        _selected.clear();
+        if (first != null && first.status != 'active') _selected.add(first.id);
+      });
+
+  void _stopSelecting() => setState(() {
+        _selecting = false;
+        _selected.clear();
+      });
+
+  List<SafetyEvent> get _deletable => _items.where((e) => e.status != 'active').toList();
+
+  /// Deletes the selected events ([all] false) or every event matching the filters.
+  Future<void> _delete({required bool all}) async {
+    final api = context.read<ApiClient>();
+    final live = context.read<LiveState>();
+    final picked = _items.where((e) => _selected.contains(e.id)).toList();
+    final count = all ? _total : picked.length;
+    final bytes = all
+        ? (_filtered ? null : (_storage?['clipBytes'] as num?)?.toInt())
+        : picked.fold<int>(0, (sum, e) => sum + (e.clip?.sizeBytes ?? 0));
+    final noun = count == 1 ? 'event' : 'events';
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(all
+            ? (_filtered ? 'Delete all $count matching $noun?' : 'Delete all $count $noun?')
+            : 'Delete $count $noun?'),
+        content: Text([
+          'Their details and video clips are removed from the vehicle unit'
+              '${bytes != null && bytes > 0 ? ', freeing ${formatBytes(bytes)}' : ''}.',
+          if (all) 'Alerts still in progress are kept.',
+          "This can't be undone.",
+        ].join(' ')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: criticalColor, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    setState(() => _deleting = true);
+    try {
+      final res = await api.post('/events/delete', {
+        if (all) ...{
+          'all': true,
+          if (_type != null) 'type': _type,
+          if (_severity != null) 'severity': _severity,
+        } else
+          'ids': picked.map((e) => e.id).toList(),
+      }) as Map;
+      final deleted = res['deleted'] as int,
+          freed = (res['bytesFreed'] as num).toInt(),
+          kept = res['keptActive'] as int;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text([
+          'Deleted $deleted ${deleted == 1 ? 'event' : 'events'}',
+          if (freed > 0) 'freed ${formatBytes(freed)}',
+          if (kept > 0) '$kept in progress kept',
+        ].join(' · ')),
+      ));
+      _selecting = false;
+      await _reload();
+      live.refresh(); // the home screen's "Recent" may have shown a deleted event
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
   }
 
   Future<void> _loadMore() async {
@@ -71,78 +175,158 @@ class _EventsScreenState extends State<EventsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Event log')),
-      body: Column(
-        children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-            child: Row(children: [
-              for (final s in ['critical', 'warning'])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: Text(s[0].toUpperCase() + s.substring(1)),
-                    selected: _severity == s,
-                    onSelected: (v) {
-                      _severity = v ? s : null;
-                      _reload();
-                    },
+    final owner = context.read<AuthState>().user?.isOwner ?? false;
+    final canDelete = owner && _deletable.isNotEmpty;
+    final allPicked = _selected.length == _deletable.length && _deletable.isNotEmpty;
+
+    return PopScope(
+      canPop: !_selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _stopSelecting(); // back leaves selection mode first
+      },
+      child: Scaffold(
+        appBar: _selecting
+            ? AppBar(
+                leading: IconButton(tooltip: 'Cancel', icon: const Icon(Icons.close), onPressed: _stopSelecting),
+                title: Text(_selected.isEmpty ? 'Select events' : '${_selected.length} selected'),
+                actions: [
+                  TextButton(
+                    onPressed: () => setState(() {
+                      allPicked ? _selected.clear() : _selected.addAll(_deletable.map((e) => e.id));
+                    }),
+                    child: Text(allPicked ? 'Deselect all' : 'Select all'),
                   ),
-                ),
-              for (final t in eventTitles.keys.take(4))
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: Text(eventTitles[t]!),
-                    selected: _type == t,
-                    onSelected: (v) {
-                      _type = v ? t : null;
-                      _reload();
-                    },
-                  ),
-                ),
-            ]),
-          ),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: _reload,
-              child: _items.isEmpty && !_loading
-                  ? ListView(children: [
-                      EmptyState(
-                        icon: _error == null ? Icons.event_available_outlined : Icons.error_outline,
-                        title: _error == null ? 'No events' : 'Could not load events',
-                        message: _error ??
-                            (_type != null || _severity != null
-                                ? 'Nothing matches these filters.'
-                                : 'Safety events will be listed here as they happen.'),
-                      ),
-                    ])
-                  : ListView(
-                      controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
-                      children: [
-                        if (_total > 0)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
-                            child: Text('$_total ${_total == 1 ? 'event' : 'events'}',
-                                style: Theme.of(context).textTheme.bodySmall),
-                          ),
-                        for (final (day, events) in _byDay()) ...[
-                          SectionLabel(day),
-                          Group(dividerIndent: 72, children: [for (final e in events) _EventTile(event: e)]),
-                        ],
-                        if (_page < _pages)
-                          const Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Center(child: CircularProgressIndicator()),
-                          ),
+                  const SizedBox(width: 8),
+                ],
+              )
+            : AppBar(
+                title: const Text('Event log'),
+                actions: [
+                  if (canDelete) ...[
+                    TextButton(onPressed: _startSelecting, child: const Text('Select')),
+                    PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_horiz),
+                      onSelected: (_) => _delete(all: true),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'all',
+                          child: Row(children: [
+                            Icon(Icons.delete_outline, color: readable(context, criticalColor)),
+                            const SizedBox(width: 12),
+                            Text(_filtered ? 'Delete all matching' : 'Delete all events',
+                                style: TextStyle(color: readable(context, criticalColor))),
+                          ]),
+                        ),
                       ],
                     ),
+                    const SizedBox(width: 4),
+                  ],
+                ],
+              ),
+        bottomNavigationBar: _selecting
+            ? SafeArea(
+                minimum: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: FilledButton.icon(
+                  onPressed: _selected.isEmpty || _deleting ? null : () => _delete(all: false),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: criticalColor,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(52),
+                  ),
+                  icon: _deleting
+                      ? const SizedBox(
+                          width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.delete_outline),
+                  label: Text(_selected.isEmpty
+                      ? 'Select events to delete'
+                      : 'Delete ${_selected.length} ${_selected.length == 1 ? 'event' : 'events'}'),
+                ),
+              )
+            : null,
+        body: Column(
+          children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Row(children: [
+                for (final s in ['critical', 'warning'])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FilterChip(
+                      label: Text(s[0].toUpperCase() + s.substring(1)),
+                      selected: _severity == s,
+                      onSelected: (v) {
+                        _severity = v ? s : null;
+                        _reload();
+                      },
+                    ),
+                  ),
+                for (final t in eventTitles.keys.take(4))
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FilterChip(
+                      label: Text(eventTitles[t]!),
+                      selected: _type == t,
+                      onSelected: (v) {
+                        _type = v ? t : null;
+                        _reload();
+                      },
+                    ),
+                  ),
+              ]),
             ),
-          ),
-        ],
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: _reload,
+                child: _items.isEmpty && !_loading
+                    ? ListView(children: [
+                        EmptyState(
+                          icon: _error == null ? Icons.event_available_outlined : Icons.error_outline,
+                          title: _error == null ? 'No events' : 'Could not load events',
+                          message: _error ??
+                              (_type != null || _severity != null
+                                  ? 'Nothing matches these filters.'
+                                  : 'Safety events will be listed here as they happen.'),
+                        ),
+                      ])
+                    : ListView(
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+                        children: [
+                          if (_total > 0)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+                              child: Text(
+                                  [
+                                    '$_total ${_total == 1 ? 'event' : 'events'}${_filtered ? ' match' : ''}',
+                                    if (!_filtered && (_storage?['clipBytes'] as num? ?? 0) > 0)
+                                      'video clips use ${formatBytes((_storage!['clipBytes'] as num).toInt())}',
+                                  ].join(' · '),
+                                  style: Theme.of(context).textTheme.bodySmall),
+                            ),
+                          for (final (day, events) in _byDay()) ...[
+                            SectionLabel(day),
+                            Group(dividerIndent: 72, children: [
+                              for (final e in events)
+                                _selecting
+                                    ? _SelectTile(event: e, selected: _selected.contains(e.id), onTap: () => _toggle(e))
+                                    : GestureDetector(
+                                        onLongPress: canDelete ? () => _startSelecting(e) : null,
+                                        child: _EventTile(event: e),
+                                      ),
+                            ]),
+                          ],
+                          if (_page < _pages)
+                            const Padding(
+                              padding: EdgeInsets.all(24),
+                              child: Center(child: CircularProgressIndicator()),
+                            ),
+                        ],
+                      ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -171,6 +355,45 @@ class _EventsScreenState extends State<EventsScreen> {
   }
 }
 
+/// An event row in selection mode: a check circle instead of the icon. Alerts
+/// still in progress cannot be deleted.
+class _SelectTile extends StatelessWidget {
+  const _SelectTile({required this.event, required this.selected, required this.onTap});
+  final SafetyEvent event;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final active = event.status == 'active';
+    return ListTile(
+      enabled: !active,
+      onTap: onTap,
+      minVerticalPadding: 12,
+      contentPadding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+      leading: SizedBox(
+        width: 40,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 150),
+          child: selected
+              ? Icon(Icons.check_circle, key: const ValueKey(1), color: scheme.primary, size: 26)
+              : Icon(Icons.radio_button_unchecked, key: const ValueKey(0), color: scheme.outline, size: 26),
+        ),
+      ),
+      title: Text(event.title, style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w500)),
+      subtitle: Text(active
+          ? 'In progress · cannot be deleted yet'
+          : [
+              DateFormat.Hm().format(event.detectedAt),
+              if (event.clip?.available == true && event.clip!.sizeBytes > 0)
+                'clip ${formatBytes(event.clip!.sizeBytes)}',
+            ].join(' · ')),
+    );
+  }
+}
+
 class _EventTile extends StatelessWidget {
   const _EventTile({required this.event});
   final SafetyEvent event;
@@ -194,8 +417,10 @@ class _EventTile extends StatelessWidget {
       if (sig('pitch', (v) => '${v.round()}° (+ = down)') case final v?) ('Head tilt', v),
       if (e.signals['emotion'] != null) ('Emotion', '${e.signals['emotion']}'),
       if (e.acknowledgedAt != null)
-        ('Acknowledged',
-            '${DateFormat.Hms().format(e.acknowledgedAt!)} · ${e.acknowledgedVia == 'edge_button' ? 'vehicle button' : 'app'}'),
+        (
+          'Acknowledged',
+          '${DateFormat.Hms().format(e.acknowledgedAt!)} · ${e.acknowledgedVia == 'edge_button' ? 'vehicle button' : 'app'}'
+        ),
       if (e.escalatedAt != null) ('Escalated', DateFormat.Hms().format(e.escalatedAt!)),
     ];
 

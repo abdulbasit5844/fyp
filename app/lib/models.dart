@@ -98,10 +98,12 @@ class VideoClip {
   VideoClip.fromJson(Map<String, dynamic> j)
       : id = j['id'],
         status = j['status'] ?? 'recording',
-        durationSec = _num(j['durationSec']) ?? 30;
+        durationSec = _num(j['durationSec']) ?? 30,
+        sizeBytes = _num(j['sizeBytes'])?.round() ?? 0;
 
   final String id, status;
   final double durationSec;
+  final int sizeBytes;
   bool get available => status == 'available';
 }
 
@@ -216,4 +218,17 @@ class MonitorSettings {
         'videoRecordingEnabled': videoRecordingEnabled,
         'notifications': {'push': push, 'sound': sound, 'smsFallback': smsFallback, 'whatsapp': whatsapp},
       };
+}
+
+/// "718 MB", "12.4 MB", "640 KB".
+String formatBytes(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  var v = bytes / 1024;
+  var i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return '${v >= 100 || v == v.roundToDouble() ? v.round() : v.toStringAsFixed(1)} ${units[i]}';
 }

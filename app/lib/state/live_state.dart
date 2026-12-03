@@ -171,6 +171,13 @@ class LiveState extends ChangeNotifier {
             [for (final n in (data['notifications'] as List)) AlertDelivery.fromJson(n as Map<String, dynamic>)];
       case 'config':
         ackWindowSec = (data['ackWindowSec'] as num).round();
+      case 'events_deleted':
+        // Deleted from the log (possibly on another phone): drop them here too.
+        final ids = (data['ids'] as List).cast<String>().toSet();
+        if (ids.contains(lastEvent?.id)) {
+          lastEvent = null;
+          refresh();
+        }
       case 'enrollment_progress':
         _enrollController.add(EnrollmentUpdate.progress(data));
         return; // nothing on screen besides the enrollment dialog changes

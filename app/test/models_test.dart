@@ -70,4 +70,12 @@ void main() {
     expect(driverStateFrom('critical'), DriverState.critical);
     expect(driverStateFrom(null), DriverState.safe);
   });
+
+  test('formatBytes reads like a person would write it', () {
+    expect(formatBytes(500), '500 B');
+    expect(formatBytes(640 * 1024), '640 KB');
+    expect(formatBytes((12.4 * 1024 * 1024).round()), '12.4 MB');
+    expect(formatBytes(718 * 1024 * 1024), '718 MB');
+    expect(formatBytes(3 * 1024 * 1024 * 1024), '3 GB');
+  });
 }

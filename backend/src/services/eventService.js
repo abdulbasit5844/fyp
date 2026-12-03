@@ -1,5 +1,6 @@
 const { SafetyEvent, Device, DriverProfile, VideoClip, User } = require('../models');
 const ws = require('../realtime/wsHub');
+const clipStore = require('./clipStore');
 const notify = require('./notificationService');
 const pick = require('../utils/pick');
 
@@ -153,7 +154,12 @@ async function resolve(device, p) {
 
 async function recordClip(device, p) {
   const event = await SafetyEvent.findOne({ edgeEventId: p.eventId, device: device._id });
-  if (!event) return null;
+  if (!event) {
+    // The event was deleted from the log while its clip was still being saved:
+    // remove the file, or it would take space with nothing pointing to it.
+    if (p.status !== 'deleted') await clipStore.removeFile(p.filePath);
+    return null;
+  }
   const update = {
     owner: event.owner,
     device: device._id,

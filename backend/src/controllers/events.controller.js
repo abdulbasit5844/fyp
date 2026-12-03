@@ -1,20 +1,28 @@
-const { SafetyEvent, AlertLog } = require('../models');
+const { SafetyEvent, AlertLog, VideoClip } = require('../models');
+const clipStore = require('../services/clipStore');
+const ws = require('../realtime/wsHub');
 const { EVENT_TYPES, SEVERITIES } = require('../models/constants');
 const ApiError = require('../utils/ApiError');
 const eventService = require('../services/eventService');
+
+// The event-log filters shared by listing and deleting.
+function logFilter(ownerId, q) {
+  const filter = { owner: ownerId };
+  if (EVENT_TYPES.includes(q.type)) filter.eventType = q.type;
+  if (SEVERITIES.includes(q.severity)) filter.severity = q.severity;
+  if (q.from || q.to) {
+    filter.detectedAt = {};
+    if (q.from) filter.detectedAt.$gte = new Date(q.from);
+    if (q.to) filter.detectedAt.$lte = new Date(q.to);
+  }
+  return filter;
+}
 
 // FR7.1 – paginated log, newest first, with optional filters.
 async function list(req, res) {
   const page = Math.max(1, parseInt(req.query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
-  const filter = { owner: req.ownerId };
-  if (EVENT_TYPES.includes(req.query.type)) filter.eventType = req.query.type;
-  if (SEVERITIES.includes(req.query.severity)) filter.severity = req.query.severity;
-  if (req.query.from || req.query.to) {
-    filter.detectedAt = {};
-    if (req.query.from) filter.detectedAt.$gte = new Date(req.query.from);
-    if (req.query.to) filter.detectedAt.$lte = new Date(req.query.to);
-  }
+  const filter = logFilter(req.ownerId, req.query);
 
   const [items, total] = await Promise.all([
     SafetyEvent.find(filter)
@@ -57,4 +65,51 @@ async function acknowledge(req, res) {
   res.json(await eventService.acknowledge(event, { via: 'mobile_app', userId: req.user._id }));
 }
 
-module.exports = { list, active, get, acknowledge };
+// How much the log takes: events and the video clips still on the Pi's disk.
+async function storage(req, res) {
+  const [events, clips] = await Promise.all([
+    SafetyEvent.countDocuments({ owner: req.ownerId }),
+    VideoClip.aggregate([
+      { $match: { owner: req.ownerId, status: { $ne: 'deleted' } } },
+      { $group: { _id: null, count: { $sum: 1 }, bytes: { $sum: { $ifNull: ['$sizeBytes', 0] } } } },
+    ]),
+  ]);
+  res.json({ events, clips: clips[0]?.count ?? 0, clipBytes: clips[0]?.bytes ?? 0 });
+}
+
+const MAX_IDS = 500;
+
+// Owner only. Deletes events from the log with their video clips (files on the
+// Pi and records) and notification history. Body: { ids: [...] } for selected
+// events, or { all: true, type?, severity? } for everything (matching the filters).
+// Alerts still in progress are kept: the driver has not responded yet.
+async function remove(req, res) {
+  const { ids, all } = req.body || {};
+  let filter;
+  if (all === true) {
+    filter = logFilter(req.ownerId, req.body);
+  } else if (Array.isArray(ids) && ids.length > 0 && ids.length <= MAX_IDS && ids.every((id) => typeof id === 'string')) {
+    filter = { owner: req.ownerId, _id: { $in: ids.filter((id) => /^[a-f\d]{24}$/i.test(id)) } };
+  } else {
+    throw ApiError.badRequest(`Send { ids: [...] } (1 to ${MAX_IDS}) or { all: true }`);
+  }
+
+  const matched = await SafetyEvent.find(filter).select('_id status');
+  const keep = matched.filter((e) => e.status === 'active');
+  const eventIds = matched.filter((e) => e.status !== 'active').map((e) => e._id);
+
+  const clips = await VideoClip.find({ event: { $in: eventIds } });
+  let bytesFreed = 0;
+  for (const clip of clips) bytesFreed += await clipStore.removeFile(clip.filePath);
+
+  await Promise.all([
+    VideoClip.deleteMany({ event: { $in: eventIds } }),
+    AlertLog.deleteMany({ event: { $in: eventIds } }),
+  ]);
+  const { deletedCount } = await SafetyEvent.deleteMany({ _id: { $in: eventIds } });
+
+  ws.broadcast(req.ownerId, 'events_deleted', { ids: eventIds.map(String) });
+  res.json({ deleted: deletedCount, clipsDeleted: clips.length, bytesFreed, keptActive: keep.length });
+}
+
+module.exports = { list, active, get, acknowledge, storage, remove };
