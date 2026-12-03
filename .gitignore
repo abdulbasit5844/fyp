@@ -1,0 +1,6 @@
+.DS_Store
+# Raspberry Pi backups: system images, keys and shell history must never be committed
+pi-backup/
+*.tgz
+*.tar
+*.tar.gz

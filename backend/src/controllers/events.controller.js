@@ -31,7 +31,9 @@ async function list(req, res) {
 
 // Events still waiting for the driver (drives the alert screen).
 async function active(req, res) {
-  const items = await SafetyEvent.find({ owner: req.ownerId, status: 'active' }).sort({ detectedAt: -1 });
+  const items = await SafetyEvent.find({ owner: req.ownerId, status: 'active' })
+    .sort({ detectedAt: -1 })
+    .populate({ path: 'driver', select: 'displayName' });
   res.json(items);
 }
 

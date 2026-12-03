@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:provider/provider.dart';
@@ -36,18 +37,22 @@ class _LiveScreenState extends State<LiveScreen> {
   late final VideoController _controller = VideoController(_player);
   Timer? _keepAlive, _stats;
   String? _error, _url;
+  String? _lastPlayError; // from the player; shown only once every retry has failed
   String? _deviceId;
   double? _fps;
   bool _playing = false;
+  int _gen = 0; // bumped by every (re)start and by dispose; older retry loops stop
 
-  ApiClient get _api => context.read<ApiClient>();
+  // Read once here: dispose() still needs it, and context lookups are not allowed there.
+  late final ApiClient _api;
 
   @override
   void initState() {
     super.initState();
-    _player.stream.error.listen((e) {
-      if (mounted && !_playing) setState(() => _error = 'Could not play the stream: $e');
-    });
+    _api = context.read<ApiClient>();
+    // A failed attempt is normal while the unit restarts its camera: remember the
+    // error but keep the video view until the retry loop gives up.
+    _player.stream.error.listen((e) => _lastPlayError = e);
     _player.stream.playing.listen((p) {
       if (mounted) setState(() => _playing = p);
     });
@@ -77,11 +82,22 @@ class _LiveScreenState extends State<LiveScreen> {
           as Map<String, dynamic>;
 
   Future<void> _start() async {
+    final gen = ++_gen;
+    bool current() => mounted && gen == _gen;
+    _keepAlive?.cancel();
+    _stats?.cancel();
     setState(() {
       _error = null;
       _fps = null;
       _playing = false;
     });
+    _lastPlayError = null;
+    if (kIsWeb) {
+      // Browsers cannot play RTSP (media_kit on the web uses the browser's own player).
+      setState(() => _error = 'Live view is not available in a web browser. '
+          'Use the iPhone, Android or desktop app.');
+      return;
+    }
     final device = context.read<LiveState>().device;
     if (device == null) {
       setState(() => _error = 'Pair a vehicle unit first.');
@@ -90,7 +106,19 @@ class _LiveScreenState extends State<LiveScreen> {
     _deviceId = device.id;
     try {
       final res = await _request(true);
+      if (!current()) {
+        // Closed while "start" was on its way: make sure "stop" is the last word.
+        if (!mounted) _request(false).catchError((_) => <String, dynamic>{});
+        return;
+      }
       _url = res['url'] as String;
+      // Keep-alive from now on (the retry loop below can take ~20 s); it stops with this start.
+      _keepAlive = Timer.periodic(const Duration(seconds: 20), (_) {
+        if (current()) _request(true).catchError((_) => <String, dynamic>{});
+      });
+      _stats = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (current()) _readFps();
+      });
       // Low latency: play frames as they arrive, no buffering.
       final native = _player.platform;
       if (native is NativePlayer) {
@@ -105,21 +133,21 @@ class _LiveScreenState extends State<LiveScreen> {
         }
       }
       // The unit needs ~1 s to restart its camera in live mode; retry until the stream appears.
-      for (var attempt = 0; attempt < 8 && mounted && !_playing; attempt++) {
+      for (var attempt = 0; attempt < 8 && current() && !_playing; attempt++) {
         await Future.delayed(Duration(milliseconds: attempt == 0 ? 1500 : 1000));
+        if (!current()) return;
         await _player.open(Media(_url!));
         await Future.delayed(const Duration(milliseconds: 1500));
       }
-      if (mounted && !_playing && _error == null) {
-        setState(() => _error = 'The vehicle unit did not start streaming. Check that it is online.');
+      if (!current()) return; // the screen closed or a newer start took over
+      if (!_playing && _error == null) {
+        _keepAlive?.cancel();
+        _stats?.cancel();
+        setState(() => _error = 'The vehicle unit did not start streaming. Check that it is online.'
+            '${_lastPlayError == null ? '' : '\n($_lastPlayError)'}');
       }
-      _keepAlive?.cancel();
-      _keepAlive = Timer.periodic(
-          const Duration(seconds: 20), (_) => _request(true).catchError((_) => <String, dynamic>{}));
-      _stats?.cancel();
-      _stats = Timer.periodic(const Duration(seconds: 1), (_) => _readFps());
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (current()) setState(() => _error = e.toString());
     }
   }
 
@@ -137,6 +165,7 @@ class _LiveScreenState extends State<LiveScreen> {
 
   @override
   void dispose() {
+    _gen++;
     _keepAlive?.cancel();
     _stats?.cancel();
     if (_deviceId != null) _request(false).catchError((_) => <String, dynamic>{});

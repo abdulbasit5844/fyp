@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -11,7 +11,9 @@ import 'alert_screen.dart';
 import 'contacts_screen.dart';
 import 'devices_screen.dart';
 import 'events_screen.dart';
+import 'change_password_dialog.dart';
 import 'live_screen.dart';
+import 'members_screen.dart';
 import 'settings_screen.dart';
 
 /// Home dashboard: live driver status, active alert banner, last event and
@@ -46,6 +48,7 @@ class HomeScreen extends StatelessWidget {
           PopupMenuButton<String>(
             onSelected: (v) {
               if (v == 'logout') auth.logout();
+              if (v == 'password') showChangePasswordDialog(context, auth);
               final mode = ThemeMode.values.where((m) => 'theme:${m.name}' == v);
               if (mode.isNotEmpty) theme.set(mode.first);
             },
@@ -63,6 +66,7 @@ class HomeScreen extends StatelessWidget {
                   Text(label),
                 ])),
               const PopupMenuDivider(),
+              const PopupMenuItem(value: 'password', child: Text('Change password')),
               const PopupMenuItem(value: 'logout', child: Text('Sign out')),
             ],
           ),
@@ -78,7 +82,7 @@ class HomeScreen extends StatelessWidget {
             const SizedBox(height: 12),
             _LastEventCard(event: live.lastEvent),
             const SizedBox(height: 12),
-            _NavGrid(isOwner: auth.user?.isOwner ?? false),
+            _NavGrid(role: auth.user?.role ?? 'guest'),
           ],
         ),
       ),
@@ -112,6 +116,8 @@ class _StatusCardState extends State<_StatusCard> {
   Widget build(BuildContext context) {
     final live = widget.live;
     final device = live.device;
+    // Guests can only look: Start/Stop and the live camera are for the owner and family.
+    final canControl = context.read<AuthState>().user?.role != 'guest';
     final stopped = device != null && !device.detectionEnabled;
     final state = live.state;
     final active = !stopped && device != null && device.online;
@@ -178,7 +184,7 @@ class _StatusCardState extends State<_StatusCard> {
                     ?.copyWith(color: readable(context, color), fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             Text(subtitle, textAlign: TextAlign.center),
-            if (unknown) ...[
+            if (unknown && canControl) ...[
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LiveScreen())),
@@ -186,7 +192,7 @@ class _StatusCardState extends State<_StatusCard> {
                 label: const Text('Watch live camera'),
               ),
             ],
-            if (device != null) ...[
+            if (device != null && canControl) ...[
               const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,
@@ -263,17 +269,21 @@ class _LastEventCard extends StatelessWidget {
 }
 
 class _NavGrid extends StatelessWidget {
-  const _NavGrid({required this.isOwner});
-  final bool isOwner;
+  // Screens follow the role (FR5.4). Settings, contacts and devices are read-only
+  // for non-owners; guests cannot open the live camera (the backend refuses it).
+  const _NavGrid({required this.role});
+  final String role;
 
   @override
   Widget build(BuildContext context) {
+    final isOwner = role == 'owner';
     final items = <(IconData, String, Widget Function())>[
-      (Icons.videocam, 'Live view', () => const LiveScreen()),
+      if (role != 'guest') (Icons.videocam, 'Live view', () => const LiveScreen()),
       (Icons.history, 'Event logs', () => const EventsScreen()),
       (Icons.contact_emergency, 'Emergency contacts', () => const ContactsScreen()),
       (Icons.tune, 'Settings', () => const SettingsScreen()),
       (Icons.memory, 'Devices & drivers', () => const DevicesScreen()),
+      if (isOwner) (Icons.family_restroom, 'Family & guests', () => const MembersScreen()),
     ];
     return GridView.count(
       crossAxisCount: MediaQuery.sizeOf(context).width > 700 ? 4 : 2,

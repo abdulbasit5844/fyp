@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:provider/provider.dart';
 
@@ -64,19 +64,42 @@ class _Root extends StatefulWidget {
 
 class _RootState extends State<_Root> {
   StreamSubscription<SafetyEvent>? _alerts;
+  // One alert popup at a time: later alerts wait here instead of stacking.
+  final _queue = <SafetyEvent>[];
   String? _showing;
 
   @override
   void initState() {
     super.initState();
     final live = context.read<LiveState>();
-    _alerts = live.newAlerts.listen((event) async {
+    _alerts = live.newAlerts.listen((event) {
+      // The open popup follows its own event (escalation, back to safe) by itself.
       if (_showing == event.id) return;
-      _showing = event.id;
-      final ctx = navigatorKey.currentContext;
-      if (ctx != null && ctx.mounted) await showAlertPopup(ctx, event);
-      _showing = null;
+      _queue
+        ..removeWhere((q) => q.id == event.id)
+        ..add(event);
+      _showNext();
     });
+  }
+
+  Future<void> _showNext() async {
+    if (_showing != null) return;
+    final live = context.read<LiveState>();
+    while (_queue.isNotEmpty && mounted) {
+      final event = _queue.removeAt(0);
+      // Skip alerts that cleared while they waited (the driver recovered or acknowledged).
+      final stillRelevant = live.activeAlerts.any((a) => a.id == event.id) ||
+          live.escalatedIds.contains(event.id) ||
+          event.type == 'unverified_driver';
+      final ctx = navigatorKey.currentContext;
+      if (!stillRelevant || ctx == null || !ctx.mounted) continue;
+      _showing = event.id;
+      try {
+        await showAlertPopup(ctx, event);
+      } finally {
+        _showing = null;
+      }
+    }
   }
 
   @override
@@ -94,6 +117,7 @@ class _RootState extends State<_Root> {
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
       case AuthStatus.signedOut:
         live.stop();
+        _queue.clear();
         return const LoginScreen();
       case AuthStatus.signedIn:
         live.start();

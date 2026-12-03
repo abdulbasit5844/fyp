@@ -1,12 +1,12 @@
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../api/api_client.dart';
 import '../state/auth_state.dart';
 import '../theme.dart';
+import '../photo_cache.dart';
 
 /// Links the WhatsApp number that sends escalation alerts to emergency
 /// contacts: the vehicle unit shows a QR code, which is scanned from that
@@ -221,12 +221,12 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
       case 'qr':
         final qr = s['qr'] as String?;
         return [
-          if (qr != null)
+          if (PhotoCache.decode(qr) case final qrBytes?)
             Center(
               child: Container(
                 color: Colors.white,
                 padding: const EdgeInsets.all(12),
-                child: Image.memory(base64Decode(qr.split(',').last), width: 280, height: 280, gaplessPlayback: true),
+                child: Image.memory(qrBytes, width: 280, height: 280, gaplessPlayback: true),
               ),
             ),
           const SizedBox(height: 16),

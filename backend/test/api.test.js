@@ -231,13 +231,15 @@ test('edge flow: pair, status, event, ack, escalation, clip', async () => {
   assert.equal(mailed.deliveryStatus, 'sent');
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to, 'dad@example.com');
-  assert.doesNotMatch(sent[0].html, /maps\.google|Location/, 'no location in the email');
+  // FR6.3: the escalation carries the GPS location as a Google Maps link.
+  assert.match(sent[0].html, /maps\.google\.com\/\?q=33\.684400,73\.047900/, 'Maps link in the email');
+  assert.match(sent[0].text, /Location: https:\/\/maps\.google\.com\/\?q=33\.684400,73\.047900/, 'Maps link in the plain-text email');
   notify.setMailTransport(null);
   // WhatsApp: one message per contact, to their phone number.
   assert.equal(r.body.notifications.find((n) => n.channel === 'whatsapp').deliveryStatus, 'sent');
   assert.deepEqual(waSent.map((m) => m.phone), [dad.phone]);
   assert.match(waSent[0].text, /EMERGENCY ALERT/);
-  assert.doesNotMatch(waSent[0].text, /maps\.google|Location/, 'no location in the WhatsApp message');
+  assert.match(waSent[0].text, /Location: https:\/\/maps\.google\.com\/\?q=33\.684400,73\.047900/, 'Maps link in the WhatsApp message');
   whatsapp.setTestSender(null);
 
   // The driver recovers: an open critical alert clears to resolved, but a
@@ -382,4 +384,54 @@ test('deactivated users lose access immediately', async () => {
   assert.equal((await api('PATCH', `/api/users/${eve.id}`, { token: eveToken, body: { isActive: false } })).status, 403);
   assert.equal((await api('PATCH', `/api/users/${eve.id}`, { token: adminToken, body: { isActive: false } })).status, 200);
   assert.equal((await api('GET', '/api/auth/me', { token: eveToken })).status, 401);
+});
+
+test('owner manages members: reset a member password, guests cannot start live view', async () => {
+  let r = await api('POST', '/api/users/members', { token: state.token, body: { name: 'Guest', email: 'guest@x.com', password: 'password123', role: 'guest' } });
+  assert.equal(r.status, 201);
+  const guestId = r.body.id;
+  const old = (await api('POST', '/api/auth/login', { body: { email: 'guest@x.com', password: 'password123' } })).body;
+  // Guests cannot open the live camera (the app hides it for them too).
+  const [device] = (await api('GET', '/api/devices', { token: old.accessToken })).body;
+  assert.equal((await api('POST', `/api/devices/${device.id}/live`, { token: old.accessToken, body: { enabled: true } })).status, 403);
+
+  r = await api('PATCH', `/api/users/members/${guestId}`, { token: state.token, body: { password: 'short' } });
+  assert.equal(r.status, 400, 'too short');
+  r = await api('PATCH', `/api/users/members/${guestId}`, { token: state.token, body: { password: 'brand-new-pass' } });
+  assert.equal(r.status, 200);
+  assert.equal((await api('POST', '/api/auth/login', { body: { email: 'guest@x.com', password: 'password123' } })).status, 401);
+  assert.equal((await api('POST', '/api/auth/login', { body: { email: 'guest@x.com', password: 'brand-new-pass' } })).status, 200);
+  // The reset ended the old sessions.
+  assert.equal((await api('POST', '/api/auth/refresh', { body: { refreshToken: old.refreshToken } })).status, 401);
+  // Only the owner of that member can do this.
+  r = await api('PATCH', `/api/users/members/${guestId}`, { token: old.accessToken, body: { password: 'hijacked-pass' } });
+  assert.equal(r.status, 403);
+});
+
+test('a signed-in user changes their own password', async () => {
+  await api('POST', '/api/auth/register', { body: { name: 'Pat', email: 'pat@x.com', password: 'password123' } });
+  const s = (await api('POST', '/api/auth/login', { body: { email: 'pat@x.com', password: 'password123' } })).body;
+  let r = await api('POST', '/api/auth/me/password', { token: s.accessToken, body: { currentPassword: 'wrong-one', newPassword: 'another-pass' } });
+  assert.equal(r.status, 400);
+  r = await api('POST', '/api/auth/me/password', { token: s.accessToken, body: { currentPassword: 'password123', newPassword: 'another-pass' } });
+  assert.equal(r.status, 200);
+  assert.ok(r.body.refreshToken, 'this device gets a fresh session');
+  assert.equal((await api('POST', '/api/auth/refresh', { body: { refreshToken: s.refreshToken } })).status, 401, 'old sessions end');
+  assert.equal((await api('POST', '/api/auth/login', { body: { email: 'pat@x.com', password: 'another-pass' } })).status, 200);
+});
+
+test('active alerts and live events carry the driver name', async () => {
+  const [device] = (await api('GET', '/api/devices', { token: state.token })).body;
+  const driver = (await api('POST', '/api/drivers', { token: state.token, body: { displayName: 'Basit' } })).body;
+  const seen = [];
+  const orig = ws.broadcast;
+  ws.broadcast = (owner, type, data) => { seen.push({ type, data }); };
+  try {
+    await edge(device.deviceId, 'event', { eventId: 'named-1', type: 'drowsiness', severity: 'warning', detectedAt: new Date().toISOString(), driverId: driver.id });
+  } finally {
+    ws.broadcast = orig;
+  }
+  assert.equal(seen.find((m) => m.type === 'event').data.driver.displayName, 'Basit');
+  const active = (await api('GET', '/api/events/active', { token: state.token })).body;
+  assert.equal(active.find((e) => e.driver?.displayName === 'Basit')?.status, 'active');
 });

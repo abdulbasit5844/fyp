@@ -2,7 +2,7 @@
 # From the laptop, after the Pi boots the fresh drive: system setup, deploy,
 # smoke test. Usage: bash deploy/bring-up.sh [user@host]
 set -euo pipefail
-TARGET="${1:-vision@pi.local}"
+TARGET="${1:-raspberrypi@raspberrypi.local}"
 HOST="${TARGET#*@}"
 cd "$(dirname "$0")/.."
 

@@ -69,6 +69,13 @@ class MqttLink:
         self.client.publish(topic, body, qos=1, retain=retain)
 
     def stop(self):
-        self.publish("status", {"online": False}, retain=True)
-        self.client.loop_stop()
+        # A clean disconnect does not send the last will, so publish "offline" ourselves
+        # and wait until it has left before closing the connection.
+        if self.connected:
+            info = self.client.publish(f"{self.base}/status", json.dumps({"online": False}), qos=1, retain=True)
+            try:
+                info.wait_for_publish(timeout=2)
+            except (RuntimeError, ValueError):
+                pass
         self.client.disconnect()
+        self.client.loop_stop()

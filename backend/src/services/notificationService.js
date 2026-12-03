@@ -14,10 +14,11 @@ function fcm() {
     return messaging;
   }
   try {
-    const admin = require('firebase-admin');
+    // Modular API (firebase-admin 14 removed the old admin.credential / admin.messaging()).
+    const { initializeApp, cert } = require('firebase-admin/app');
+    const { getMessaging } = require('firebase-admin/messaging');
     const creds = JSON.parse(fs.readFileSync(config.firebaseServiceAccount, 'utf8'));
-    admin.initializeApp({ credential: admin.credential.cert(creds) });
-    messaging = admin.messaging();
+    messaging = getMessaging(initializeApp({ credential: cert(creds) }));
   } catch (e) {
     console.error('[notify] Firebase init failed:', e.message);
   }
@@ -72,6 +73,16 @@ function mail() {
 // Tests swap in nodemailer's jsonTransport so nothing leaves the machine.
 function setMailTransport(transport) { mailer = transport; }
 
+// FR6.3: escalations carry the driver's live location as a Google Maps link.
+// Coordinates are stored [lng, lat] (GeoJSON).
+function locationOf(event) {
+  const c = event.location?.coordinates;
+  if (!Array.isArray(c) || c.length !== 2 || !c.every(Number.isFinite)) return null;
+  const [lng, lat] = c;
+  return { lat, lng, url: `https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`, accuracyM: event.location.accuracyM };
+}
+const locationText = (loc) => (loc ? `Location: ${loc.url}` : 'Location: not available (no GPS fix)');
+
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
 async function sendEmail(to, { subject, text, html }) {
@@ -83,12 +94,13 @@ async function sendEmail(to, { subject, text, html }) {
 
 function escalationEmail(event, ownerName) {
   const label = LABELS[event.eventType];
+  const loc = locationOf(event);
   const time = (event.escalatedAt || event.detectedAt || new Date()).toLocaleString('en-PK', { timeZone: 'Asia/Karachi' });
   const rows = [
     ['Driver', ownerName],
     ['Alert', `${event.severity.toUpperCase()}: ${label}`],
     ['Time', time],
-  ].map(([k, v], i) => `<tr${i % 2 ? '' : ' style="background:#f6f6f6"'}><td style="padding:10px;border:1px solid #ddd;font-weight:bold">${k}</td>`
+  ].concat(loc ? [] : [['Location', 'Not available (no GPS fix)']]).map(([k, v], i) => `<tr${i % 2 ? '' : ' style="background:#f6f6f6"'}><td style="padding:10px;border:1px solid #ddd;font-weight:bold">${k}</td>`
     + `<td style="padding:10px;border:1px solid #ddd">${escapeHtml(v)}</td></tr>`).join('');
   return {
     subject: `EMERGENCY: ${ownerName} is not responding`,
@@ -97,6 +109,8 @@ function escalationEmail(event, ownerName) {
   <div style="padding:24px;border:1px solid #ddd;border-radius:0 0 8px 8px">
     <p>The Driver Monitoring System raised an alert and the driver did not acknowledge it. Please check on them now.</p>
     <table style="width:100%;border-collapse:collapse;margin:16px 0">${rows}</table>
+    ${loc ? `<p style="text-align:center;margin:20px 0"><a href="${escapeHtml(loc.url)}" style="background:#c00;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:bold">Open location in Google Maps</a></p>
+    <p style="color:#555;font-size:13px;text-align:center">Location: ${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}${loc.accuracyM ? ` (±${Math.round(loc.accuracyM)} m)` : ''}<br>${escapeHtml(loc.url)}</p>` : ''}
     <p style="color:#888;font-size:12px">Sent automatically by the Driver Monitoring System. Do not reply.</p>
   </div>
 </div>`,
@@ -109,6 +123,7 @@ function escalationWhatsApp(event, ownerName) {
   return [
     `🚨 *EMERGENCY ALERT*`,
     `${ownerName} is not responding to a ${LABELS[event.eventType].toLowerCase()} alert (${event.severity}) at ${time}.`,
+    locationText(locationOf(event)),
     'Please check on them now. (Driver Monitoring System)',
   ].join('\n');
 }
@@ -175,7 +190,7 @@ async function notifyEscalation(event, ownerName) {
     SystemConfig.findOne({ owner: event.owner }),
   ]);
   const text = `EMERGENCY: ${ownerName} is not responding to a ${LABELS[event.eventType].toLowerCase()} alert.`
-    + ' Please check on them now.';
+    + ` ${locationText(locationOf(event))} Please check on them now.`;
 
   const email = escalationEmail(event, ownerName);
   const whatsappOn = cfg?.notifications?.whatsapp !== false;
@@ -252,4 +267,4 @@ async function notifyUnknownDriver(event, photo, device) {
     : whatsapp.sendText(to, caption)))];
 }
 
-module.exports = { notifyOwnerAlert, notifyEscalation, notifyUnknownDriver, sendPush, sendSms, sendEmail, setMailTransport };
+module.exports = { locationOf, notifyOwnerAlert, notifyEscalation, notifyUnknownDriver, sendPush, sendSms, sendEmail, setMailTransport };

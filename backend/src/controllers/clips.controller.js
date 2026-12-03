@@ -1,8 +1,15 @@
 const fs = require('fs');
+const { pipeline } = require('stream');
 const path = require('path');
 const { VideoClip } = require('../models');
 const config = require('../config');
 const ApiError = require('../utils/ApiError');
+
+// Streams the file to the response; pipeline() destroys the file stream if the
+// player disconnects early (seeking, closing the screen), so no descriptor leaks.
+function send(filePath, res, opts) {
+  pipeline(fs.createReadStream(filePath, opts), res, () => {});
+}
 
 async function get(req, res) {
   const clip = await VideoClip.findOne({ _id: req.params.id, owner: req.ownerId });
@@ -32,7 +39,7 @@ async function stream(req, res) {
 
   if (!range) {
     res.set('Content-Length', stat.size);
-    return fs.createReadStream(filePath).pipe(res);
+    return send(filePath, res);
   }
 
   const match = /bytes=(\d*)-(\d*)/.exec(range);
@@ -51,7 +58,7 @@ async function stream(req, res) {
     'Content-Range': `bytes ${start}-${end}/${stat.size}`,
     'Content-Length': end - start + 1,
   });
-  return fs.createReadStream(filePath, { start, end }).pipe(res);
+  return send(filePath, res, { start, end });
 }
 
 module.exports = { get, stream };

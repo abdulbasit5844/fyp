@@ -12,7 +12,7 @@ class TokenStore {
 
   String? accessToken;
   String? refreshToken;
-  String serverUrl = 'http://10.86.235.249:3000';
+  String serverUrl = 'http://raspberrypi.local:3000'; // the Pi's mDNS name: survives hotspot IP changes
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();

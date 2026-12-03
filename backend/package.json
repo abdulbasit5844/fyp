@@ -11,7 +11,8 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "check:schemas": "node scripts/check-schemas.js",
-    "test": "node --test \"test/**/*.test.js\""
+    "test": "node --test \"test/**/*.test.js\"",
+    "reset-password": "node scripts/reset-password.js"
   },
   "dependencies": {
     "baileys": "7.0.0-rc14",
@@ -19,12 +20,12 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^5.1.0",
-    "firebase-admin": "^13.0.2",
+    "firebase-admin": "^14.5.1",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.9.5",
     "mqtt": "^5.10.3",
-    "nodemailer": "^6.10.1",
+    "nodemailer": "^10.6.3",
     "qrcode": "1.5.4",
     "ws": "^8.18.0"
   },

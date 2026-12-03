@@ -26,12 +26,26 @@ async function addMember(req, res) {
 }
 
 async function updateMember(req, res) {
-  const member = await User.findOne({ _id: req.params.id, owner: req.user._id });
+  const member = await User.findOne({ _id: req.params.id, owner: req.user._id })
+    .select('+refreshTokens +failedLoginAttempts +lockUntil');
   if (!member) throw ApiError.notFound('Member not found');
   if (['family', 'guest'].includes(req.body?.role)) member.role = req.body.role;
+  if (req.body?.name) member.name = req.body.name;
+  // The owner resets a member's forgotten password: their other sessions end.
+  if (req.body?.password !== undefined) {
+    try {
+      await member.setPassword(req.body.password);
+    } catch (e) {
+      throw ApiError.badRequest(e.message);
+    }
+    member.refreshTokens = [];
+    member.failedLoginAttempts = 0;
+    member.lockUntil = null;
+  }
   if (typeof req.body?.isActive === 'boolean') {
     member.isActive = req.body.isActive;
     member.deactivatedAt = req.body.isActive ? null : new Date();
+    if (!req.body.isActive) member.refreshTokens = [];
   }
   await member.save();
   res.json(member);

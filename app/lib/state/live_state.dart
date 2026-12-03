@@ -26,6 +26,11 @@ class LiveState extends ChangeNotifier {
   bool connected = false;
   int ackWindowSec = 15;
 
+  /// Pi clock minus phone clock. Alert times come from the Pi, so countdowns
+  /// compare them with [serverNow], not the phone's own (possibly skewed) clock.
+  Duration serverClockOffset = Duration.zero;
+  DateTime get serverNow => DateTime.now().add(serverClockOffset);
+
   WebSocketChannel? _channel;
   StreamSubscription? _sub;
   Timer? _retry;
@@ -60,9 +65,31 @@ class LiveState extends ChangeNotifier {
     _sub?.cancel();
     _channel?.sink.close();
     connected = false;
+    // Forget this account's data so the next sign-in never shows it.
+    devices = [];
+    activeAlerts = [];
+    lastEvent = null;
+    escalatedIds.clear();
+    deliveries.clear();
+  }
+
+  /// Measures [serverClockOffset] from the backend's clock (it runs on the Pi
+  /// that timestamps the events), correcting for half the round trip.
+  Future<void> syncClock() async {
+    try {
+      final sent = DateTime.now();
+      final res = await api.get('/health');
+      final received = DateTime.now();
+      final server = DateTime.parse((res as Map)['time'] as String);
+      final midpoint = sent.add(received.difference(sent) ~/ 2);
+      serverClockOffset = server.difference(midpoint);
+    } catch (e) {
+      debugPrint('clock sync failed: $e');
+    }
   }
 
   Future<void> refresh() async {
+    await syncClock();
     try {
       final results = await Future.wait([
         api.get('/devices'),

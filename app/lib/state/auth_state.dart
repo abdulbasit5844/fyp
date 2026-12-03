@@ -53,6 +53,13 @@ class AuthState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Changes this user's password. The backend signs out other devices and
+  /// returns a fresh session for this one.
+  Future<void> changePassword(String current, String next) async {
+    final session = await api.post('/auth/me/password', {'currentPassword': current, 'newPassword': next});
+    await tokens.saveTokens(session['accessToken'], session['refreshToken']);
+  }
+
   Future<void> logout() async {
     try {
       await api.post('/auth/logout', {'refreshToken': tokens.refreshToken});

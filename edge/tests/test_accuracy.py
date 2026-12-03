@@ -100,7 +100,11 @@ def test_identity_ignores_blurred_or_tiny_faces():
     from dms_edge.landmarks import FaceLandmarks
 
     img = cv2.imread(str(lena))
-    face = FaceLandmarks(MODELS / "face_landmarker.task").detect(img, 0)[0]
+    fl = FaceLandmarks(MODELS / "face_landmarker.task")
+    try:
+        face = fl.detect(img, 0)[0]
+    finally:
+        fl.close()  # MediaPipe's native thread would otherwise outlive the test (hangs on macOS)
     p = object.__new__(pl.Pipeline)
     p.embedder = FaceEmbedder(MODELS / "face_recognition_sface_2021dec_int8.onnx")
     assert p._embedding(img, face) is not None
@@ -142,7 +146,11 @@ def test_canonical_pose_matches_mediapipe_on_a_real_face(canonical):
     from dms_edge.landmarks import FaceLandmarks
 
     img = cv2.imread(str(img_path))
-    face = FaceLandmarks(MODELS / "face_landmarker.task").detect(img, 0)[0]
+    fl = FaceLandmarks(MODELS / "face_landmarker.task")
+    try:
+        face = fl.detect(img, 0)[0]
+    finally:
+        fl.close()  # MediaPipe's native thread would otherwise outlive the test (hangs on macOS)
     yaw, pitch, _ = canonical.estimate(face.points, img.shape[1], img.shape[0])
     # MediaPipe's own facial transformation matrix says yaw 20.1°, pitch 11.8° here
     # (the 6-point model said 34.7°).

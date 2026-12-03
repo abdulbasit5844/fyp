@@ -37,6 +37,15 @@ function publishDetection(device) {
   publish(`dms/${device.deviceId}/cmd/detection`, { enabled: Boolean(device.detectionEnabled) }, { retain: true });
 }
 
+// Unpairing: an empty retained message deletes what the broker kept for this
+// unit (settings, the driver list with face embeddings, Start/Stop).
+function clearRetained(device) {
+  if (!client) return;
+  for (const kind of ['config', 'drivers', 'cmd/detection']) {
+    client.publish(`dms/${device.deviceId}/${kind}`, '', { qos: 1, retain: true });
+  }
+}
+
 async function forOwner(ownerId, fn) {
   const devices = await Device.find({ owner: ownerId });
   await Promise.all(devices.map(fn));
@@ -121,5 +130,5 @@ async function close() {
 
 module.exports = {
   connect, close, handleMessage, publishConfig, publishDrivers, publishConfigForOwner,
-  publishDriversForOwner, publishDetection, sendAck, requestEnrollment, requestLive, listUnpaired,
+  publishDriversForOwner, publishDetection, clearRetained, sendAck, requestEnrollment, requestLive, listUnpaired,
 };

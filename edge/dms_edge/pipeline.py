@@ -194,14 +194,16 @@ class Pipeline:
         """preview: stream the camera view to the app; capture: take the photo and
         samples now; cancel: stop."""
         action, driver_id = payload.get("action", "preview"), payload.get("driverId")
-        if action == "cancel":
-            if self.enroll and self.enroll["driverId"] == driver_id:
-                self.enroll = None
-            return
-        now = time.monotonic()
-        timeout = ENROLL_CAPTURE_TIMEOUT if action == "capture" else ENROLL_PREVIEW_TIMEOUT
-        self.enroll = {"driverId": driver_id, "mode": action, "vectors": [], "photo": None,
-                       "deadline": now + timeout, "last_progress": 0.0}
+        # Runs on the MQTT thread; the main loop reads self.enroll, so both sides take the lock.
+        with self.lock:
+            if action == "cancel":
+                if self.enroll and self.enroll["driverId"] == driver_id:
+                    self.enroll = None
+                return
+            now = time.monotonic()
+            timeout = ENROLL_CAPTURE_TIMEOUT if action == "capture" else ENROLL_PREVIEW_TIMEOUT
+            self.enroll = {"driverId": driver_id, "mode": action, "vectors": [], "photo": None,
+                           "deadline": now + timeout, "last_progress": 0.0}
         log.info("enrollment %s for driver %s", action, driver_id)
 
     # --- alert callbacks ---
@@ -280,8 +282,8 @@ class Pipeline:
             return None
         return self.embedder.embed(aligned)
 
-    def _handle_enrollment(self, frame, face):
-        e = self.enroll
+    def _handle_enrollment(self, e, frame, face):
+        """e: this frame's snapshot of self.enroll (the MQTT thread may replace it meanwhile)."""
         now = time.monotonic()
         capturing = e["mode"] == "capture"
         if now > e["deadline"]:
@@ -307,7 +309,12 @@ class Pipeline:
                 mean /= np.linalg.norm(mean)
                 self._finish_enrollment(e, ok=True, model=MODEL_NAME, photo=e["photo"],
                                         vector=[round(float(v), 6) for v in mean])
-                self.verified = False  # re-verify against the new profile
+                if self.detecting:
+                    # Who is driving must be decided again against the new profile: drop the
+                    # previous driver and identity now, not after three new matches.
+                    self._reset_identity()
+                    self._reset_driver_model()
+                    self._publish_status(now, force=True)
                 return
 
         if now - e["last_progress"] >= ENROLL_PROGRESS_EVERY:
@@ -324,7 +331,9 @@ class Pipeline:
         self.mqtt.publish("enrollment", {"driverId": e["driverId"], "status": "done" if ok else "failed",
                                          "ok": ok, **fields})
         log.info("enrollment for %s %s", e["driverId"], "complete" if ok else f"failed: {fields.get('error')}")
-        self.enroll = None
+        with self.lock:
+            if self.enroll is e:  # not if the app already started a new enrollment
+                self.enroll = None
 
     def _reset_identity(self):
         """Back to "who is driving?". Closes an open unknown-person event."""
@@ -522,7 +531,9 @@ class Pipeline:
                     self._publish_status(now)
                     continue
                 frame_no += 1
-                if not self.detecting and not self.enroll:  # stopped from the app: idle
+                with self.lock:
+                    enroll = self.enroll
+                if not self.detecting and not enroll:  # stopped from the app: idle
                     self._publish_status(now)
                     continue
                 t0 = time.perf_counter()
@@ -541,8 +552,8 @@ class Pipeline:
                 if self.detecting:
                     self._track_presence(now)
 
-                if self.enroll:
-                    self._handle_enrollment(frame, face)
+                if enroll:
+                    self._handle_enrollment(enroll, frame, face)
                 if not self.detecting:  # only here for enrollment
                     self._publish_status(now)
                     continue

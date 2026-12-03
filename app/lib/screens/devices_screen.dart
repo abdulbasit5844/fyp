@@ -1,6 +1,5 @@
-import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -9,6 +8,7 @@ import '../models.dart';
 import '../state/auth_state.dart';
 import '../state/live_state.dart';
 import '../theme.dart';
+import '../photo_cache.dart';
 import 'enroll_dialog.dart';
 
 /// Pair the Raspberry Pi with this account and manage the drivers whose faces
@@ -172,8 +172,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
                 child: ListTile(
                   leading: CircleAvatar(
                     radius: 24,
-                    backgroundImage: d.photo != null ? MemoryImage(base64Decode(d.photo!)) : null,
-                    child: d.photo == null ? const Icon(Icons.person) : null,
+                    backgroundImage: switch (PhotoCache.decode(d.photo)) {
+                      final bytes? => MemoryImage(bytes),
+                      null => null,
+                    },
+                    child: PhotoCache.decode(d.photo) == null ? const Icon(Icons.person) : null,
                   ),
                   title: Text('${d.displayName}${d.isPrimary ? ' (primary)' : ''}'),
                   subtitle: Row(children: [

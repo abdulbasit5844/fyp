@@ -1,6 +1,5 @@
-import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -8,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api/api_client.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../photo_cache.dart';
 import 'video_screen.dart';
 
 /// Paginated event log, newest first (FR7.1), with type/severity filters and
@@ -226,9 +226,10 @@ class _EventTile extends StatelessWidget {
       context: context,
       builder: (d) => AlertDialog(
         title: const Text('Person in the driver\'s seat'),
-        content: detail.photo == null
-            ? const Text('No photo was taken for this event.')
-            : Image.memory(base64Decode(detail.photo!), fit: BoxFit.contain),
+        content: switch (PhotoCache.decode(detail.photo)) {
+          final bytes? => Image.memory(bytes, fit: BoxFit.contain),
+          null => const Text('No photo was taken for this event.'),
+        },
         actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Close'))],
       ),
     );

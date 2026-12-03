@@ -73,6 +73,8 @@ async function update(req, res) {
 async function unpair(req, res) {
   const device = await Device.findOneAndDelete({ _id: req.params.id, owner: req.ownerId });
   if (!device) throw ApiError.notFound('Device not found');
+  bridge.clearRetained(device);
+  tickets.revoke(req.ownerId, device.deviceId);
   res.status(204).end();
 }
 

@@ -1,14 +1,15 @@
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models.dart';
+import '../state/auth_state.dart';
 import '../state/live_state.dart';
 import '../theme.dart';
+import '../photo_cache.dart';
 import 'live_screen.dart';
 
 /// Shows an alert as a small popup (M5/M6): red for critical, amber for
@@ -35,7 +36,7 @@ class UnknownPersonPopup extends StatelessWidget {
       'failed' => (Icons.error, criticalColor, 'WhatsApp not sent: ${whatsapp!.error ?? 'unknown error'}'),
       _ => (Icons.schedule, warningColor, 'Alerting the owner on WhatsApp…'),
     };
-    final photo = event.photo;
+    final photo = PhotoCache.decode(event.photo); // null if missing or not valid base64
 
     return Dialog(
       clipBehavior: Clip.antiAlias,
@@ -63,8 +64,7 @@ class UnknownPersonPopup extends StatelessWidget {
                 ),
               ]),
             ),
-            if (photo != null)
-              Image.memory(base64Decode(photo), height: 240, fit: BoxFit.cover, gaplessPlayback: true),
+            if (photo != null) Image.memory(photo, height: 240, fit: BoxFit.cover, gaplessPlayback: true),
             Padding(
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -83,16 +83,17 @@ class UnknownPersonPopup extends StatelessWidget {
                 const Text('Driver monitoring is paused until a registered driver is recognised.',
                     style: TextStyle(fontSize: 12)),
                 const SizedBox(height: 16),
-                FilledButton.icon(
-                  onPressed: () {
-                    final nav = Navigator.of(context);
-                    nav.pop();
-                    nav.push(MaterialPageRoute(builder: (_) => const LiveScreen()));
-                  },
-                  style: FilledButton.styleFrom(backgroundColor: criticalColor, foregroundColor: Colors.white),
-                  icon: const Icon(Icons.videocam),
-                  label: const Text('Watch live camera'),
-                ),
+                if (context.read<AuthState>().user?.role != 'guest')
+                  FilledButton.icon(
+                    onPressed: () {
+                      final nav = Navigator.of(context);
+                      nav.pop();
+                      nav.push(MaterialPageRoute(builder: (_) => const LiveScreen()));
+                    },
+                    style: FilledButton.styleFrom(backgroundColor: criticalColor, foregroundColor: Colors.white),
+                    icon: const Icon(Icons.videocam),
+                    label: const Text('Watch live camera'),
+                  ),
                 const SizedBox(height: 8),
                 OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
               ]),
@@ -168,8 +169,9 @@ class _AlertPopupState extends State<AlertPopup> {
     final color = backToSafe ? safeColor : (escalated ? criticalColor : severityColor(event.severity));
     final onColor = backToSafe || event.isCritical || escalated ? Colors.white : Colors.black;
 
+    // detectedAt is the Pi's time: compare with the Pi's clock, not the phone's.
     final deadline = event.detectedAt.add(Duration(seconds: live.ackWindowSec));
-    final remaining = deadline.difference(DateTime.now());
+    final remaining = deadline.difference(live.serverNow);
     final secondsLeft = remaining.isNegative ? 0 : remaining.inMilliseconds / 1000;
 
     final title = backToSafe ? 'Back to safe' : (escalated ? 'Emergency contacts notified' : event.title);
@@ -194,10 +196,8 @@ class _AlertPopupState extends State<AlertPopup> {
               const SizedBox(width: 12),
               Expanded(
                 child: Text(title,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleLarge
-                        ?.copyWith(color: onColor, fontWeight: FontWeight.bold)),
+                    style:
+                        Theme.of(context).textTheme.titleLarge?.copyWith(color: onColor, fontWeight: FontWeight.bold)),
               ),
               IconButton(
                 icon: Icon(Icons.close, color: onColor),

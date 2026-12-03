@@ -1,13 +1,13 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
 import '../models.dart';
 import '../state/live_state.dart';
 import '../theme.dart';
+import '../photo_cache.dart';
 
 /// Shows the vehicle unit's camera, warns when nobody is in view, and lets the
 /// owner capture the driver's photo and face samples. Returns true when the
@@ -87,7 +87,7 @@ class _EnrollDialogState extends State<_EnrollDialog> {
       _armWatchdog();
       setState(() {
         _last = u;
-        if (u.preview != null && u.preview!.isNotEmpty) _view = base64Decode(u.preview!);
+        _view = PhotoCache.tryDecode(u.preview) ?? _view; // keep the last good frame
         if (_phase == _Phase.connecting) _phase = _Phase.live;
       });
       return;
@@ -96,7 +96,7 @@ class _EnrollDialogState extends State<_EnrollDialog> {
     if (u.ok) {
       setState(() {
         _phase = _Phase.success;
-        if (u.photo != null && u.photo!.isNotEmpty) _photo = base64Decode(u.photo!);
+        _photo = PhotoCache.tryDecode(u.photo);
       });
     } else {
       _fail(u.error ?? 'Enrollment failed. Try again.');

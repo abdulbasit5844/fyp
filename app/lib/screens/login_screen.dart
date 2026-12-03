@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../state/auth_state.dart';
@@ -75,11 +75,11 @@ class _LoginScreenState extends State<LoginScreen> {
                     controller: _server,
                     decoration: const InputDecoration(
                       labelText: 'Vehicle unit address',
-                      helperText: 'e.g. http://10.86.235.249:3000',
+                      helperText: 'http://raspberrypi.local:3000, or the Pi\'s IP, e.g. http://10.204.129.249:3000',
                       prefixIcon: Icon(Icons.router),
                     ),
                     keyboardType: TextInputType.url,
-                    validator: (v) => Uri.tryParse(v ?? '')?.hasScheme == true ? null : 'Enter a URL like http://10.86.235.249:3000',
+                    validator: (v) => Uri.tryParse(v ?? '')?.hasScheme == true ? null : 'Enter a URL like http://raspberrypi.local:3000',
                   ),
                   const SizedBox(height: 12),
                   if (_register) ...[
@@ -147,7 +147,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   if (!_register)
                     TextButton(
                       onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        content: Text('Ask the vehicle owner or administrator to reset your password.'),
+                        duration: Duration(seconds: 10),
+                        content: Text('Family members and guests: ask the vehicle owner to reset it under '
+                            'Family & guests.\nOwner: on the vehicle unit run '
+                            '"cd ~/dms/backend && npm run reset-password -- your@email".'),
                       )),
                       child: const Text('Forgot password?'),
                     ),

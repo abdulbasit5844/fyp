@@ -69,6 +69,8 @@ async function ingestEvent(device, p) {
   });
 
   // The app gets the alert (with the photo) first; the owner's WhatsApp follows.
+  // Same shape as the event log: the driver's name, not just the id.
+  await event.populate({ path: 'driver', select: 'displayName' });
   ws.broadcast(device.owner, 'event', event.toJSON());
   background(notify.notifyOwnerAlert(event), 'owner alert');
   if (event.eventType === 'unverified_driver') {

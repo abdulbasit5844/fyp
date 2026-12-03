@@ -441,16 +441,20 @@ def video(path: str, labels: str) -> str:
     p.smooth = {k: Median3() for k in ("ear", "closure", "mouth", "yaw", "pitch", "roll")}
     fusion = Fusion(p.cfg)
     alerts, i = [], 0
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        t = i / fps
-        sig = p._analyse(frame, fl.detect(frame, int(t * 1000)), t, i)
-        for trig in fusion.update(sig, t).raised:
-            if (trig.type == "drowsiness" and trig.severity == "critical") or trig.type == "fatigue":
-                alerts.append(t)
-        i += 1
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            t = i / fps
+            sig = p._analyse(frame, fl.detect(frame, int(t * 1000)), t, i)
+            for trig in fusion.update(sig, t).raised:
+                if (trig.type == "drowsiness" and trig.severity == "critical") or trig.type == "fatigue":
+                    alerts.append(t)
+            i += 1
+    finally:
+        fl.close()  # stop MediaPipe's native thread, or the interpreter can hang at exit
+        cap.release()
     s = score(episodes, alerts)
     pr, rc, f1 = prf(s["tp"], s["fp"], s["fn"])
     delays = [d for v in s["delays"].values() for d in v]

@@ -3,7 +3,7 @@
 # the services. Run from the project root on the laptop (Git Bash):
 #   bash deploy/deploy.sh [user@host]
 set -euo pipefail
-TARGET="${1:-vision@pi.local}"
+TARGET="${1:-raspberrypi@raspberrypi.local}"
 cd "$(dirname "$0")/.."
 
 tar -czf /tmp/dms.tgz \

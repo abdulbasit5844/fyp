@@ -10,6 +10,7 @@ router.post('/refresh', auth.refresh);
 router.post('/logout', auth.logout);
 
 router.get('/me', requireAuth, auth.me);
+router.post('/me/password', requireAuth, auth.changePassword);
 router.post('/me/fcm-tokens', requireAuth, auth.addFcmToken);
 router.delete('/me/fcm-tokens', requireAuth, auth.removeFcmToken);
 

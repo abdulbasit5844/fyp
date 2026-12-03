@@ -1,8 +1,10 @@
 const whatsapp = require('../services/whatsappService');
 const ApiError = require('../utils/ApiError');
 
+// Only the owner may see the linking QR code: scanning it links that phone's WhatsApp.
 function status(req, res) {
-  res.json(whatsapp.getStatus());
+  const s = whatsapp.getStatus();
+  res.json(req.user.role === 'owner' ? s : { ...s, qr: null });
 }
 
 // Starts linking; the app polls status() for the QR code until connected.

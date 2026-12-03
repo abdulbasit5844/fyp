@@ -81,6 +81,21 @@ function me(req, res) {
   res.json(req.user);
 }
 
+// Any signed-in user changes their own password; other devices are signed out.
+async function changePassword(req, res) {
+  const { currentPassword, newPassword } = req.body || {};
+  if (!currentPassword || !newPassword) throw ApiError.badRequest('currentPassword and newPassword are required');
+  const user = await User.findById(req.user._id).select('+passwordHash +refreshTokens');
+  if (!(await user.comparePassword(currentPassword))) throw ApiError.badRequest('Current password is wrong');
+  try {
+    await user.setPassword(newPassword);
+  } catch (e) {
+    throw ApiError.badRequest(e.message);
+  }
+  user.refreshTokens = [];
+  res.json(await issueSession(user, req.get('user-agent')));
+}
+
 // Register / remove this phone's Firebase token for push alerts.
 async function addFcmToken(req, res) {
   const { token } = req.body || {};
@@ -94,4 +109,4 @@ async function removeFcmToken(req, res) {
   res.status(204).end();
 }
 
-module.exports = { register, login, refresh, logout, me, addFcmToken, removeFcmToken };
+module.exports = { register, login, refresh, logout, me, changePassword, addFcmToken, removeFcmToken };
