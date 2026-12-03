@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../api/api_client.dart';
+import '../widgets.dart';
 
 /// Owner only (FR5.4, Module 5 FE-3): family members and guests who may use the
 /// app for this vehicle. Family members see everything and can start/stop
@@ -93,55 +94,57 @@ class _MembersScreenState extends State<MembersScreen> {
     final members = _members;
     return Scaffold(
       appBar: AppBar(title: const Text('Family & guests')),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _add,
-        icon: const Icon(Icons.person_add),
-        label: const Text('Add'),
-      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
           children: [
-            const Text('Family members see everything, get alerts, and can start/stop detection and watch the '
-                'live camera. Guests can only look. Only you can change settings.'),
-            const SizedBox(height: 12),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+              child: Text(
+                  'Family members see everything, get alerts, and can start or stop detection and watch the live '
+                  'camera. Guests can only look. Only you can change settings.',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ),
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            if (members == null && _error == null) const Center(child: CircularProgressIndicator()),
-            if (members != null && members.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Text('Nobody added yet. Tap Add to give a family member or guest their own sign-in.',
-                    textAlign: TextAlign.center),
-              ),
-            for (final m in members ?? <_Member>[])
-              Card(
-                child: ListTile(
-                  leading: CircleAvatar(child: Icon(m.role == 'family' ? Icons.family_restroom : Icons.person_outline)),
-                  title: Text(m.name),
-                  subtitle: Text('${m.email}\n${m.role == 'family' ? 'Family member' : 'Guest'}'
-                      '${m.isActive ? '' : ' • switched off'}'),
-                  isThreeLine: true,
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (v) => switch (v) {
-                      'role' => _run(
-                          () => _api.patch('/users/members/${m.id}', {'role': m.role == 'family' ? 'guest' : 'family'}),
-                          'Role changed'),
-                      'active' => _run(() => _api.patch('/users/members/${m.id}', {'isActive': !m.isActive}),
-                          m.isActive ? '${m.name} can no longer sign in' : '${m.name} can sign in again'),
-                      'password' => _resetPassword(m),
-                      'remove' => _remove(m),
-                      _ => null,
-                    },
-                    itemBuilder: (_) => [
-                      PopupMenuItem(value: 'role', child: Text(m.role == 'family' ? 'Make guest' : 'Make family member')),
-                      PopupMenuItem(value: 'active', child: Text(m.isActive ? 'Switch off sign-in' : 'Allow sign-in')),
-                      const PopupMenuItem(value: 'password', child: Text('Reset password')),
-                      const PopupMenuItem(value: 'remove', child: Text('Remove')),
-                    ],
+            if (members == null && _error == null)
+              const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
+            if (members != null)
+              Group(children: [
+                for (final m in members)
+                  ListTile(
+                    minVerticalPadding: 12,
+                    leading: Opacity(opacity: m.isActive ? 1 : 0.45, child: Avatar(name: m.name)),
+                    title: Text(m.name),
+                    subtitle: Text('${m.email}\n${m.role == 'family' ? 'Family member' : 'Guest'}'
+                        '${m.isActive ? '' : ' · sign-in switched off'}'),
+                    trailing: PopupMenuButton<String>(
+                      icon: const Icon(Icons.more_horiz),
+                      onSelected: (v) => switch (v) {
+                        'role' => _run(
+                            () => _api.patch('/users/members/${m.id}', {'role': m.role == 'family' ? 'guest' : 'family'}),
+                            'Role changed'),
+                        'active' => _run(() => _api.patch('/users/members/${m.id}', {'isActive': !m.isActive}),
+                            m.isActive ? '${m.name} can no longer sign in' : '${m.name} can sign in again'),
+                        'password' => _resetPassword(m),
+                        'remove' => _remove(m),
+                        _ => null,
+                      },
+                      itemBuilder: (_) => [
+                        PopupMenuItem(value: 'role', child: Text(m.role == 'family' ? 'Make guest' : 'Make family member')),
+                        PopupMenuItem(value: 'active', child: Text(m.isActive ? 'Switch off sign-in' : 'Allow sign-in')),
+                        const PopupMenuItem(value: 'password', child: Text('Reset password')),
+                        const PopupMenuItem(value: 'remove', child: Text('Remove')),
+                      ],
+                    ),
                   ),
-                ),
-              ),
+                if (members.isEmpty)
+                  const ListTile(
+                    title: Text('Nobody added yet'),
+                    subtitle: Text('Give a family member or guest their own sign-in.'),
+                  ),
+                AddRow(icon: Icons.person_add_alt, label: 'Add person', onTap: _add),
+              ]),
           ],
         ),
       ),

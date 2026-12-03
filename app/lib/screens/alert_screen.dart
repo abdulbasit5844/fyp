@@ -38,64 +38,55 @@ class UnknownPersonPopup extends StatelessWidget {
     };
     final photo = PhotoCache.decode(event.photo); // null if missing or not valid base64
 
+    final textTheme = Theme.of(context).textTheme;
     return Dialog(
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380),
+        constraints: const BoxConstraints(maxWidth: 400),
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Container(
+            _PopupHeader(
+              icon: Icons.person_off_outlined,
               color: criticalColor,
-              padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
-              child: Row(children: [
-                const Icon(Icons.person_off, color: Colors.white, size: 32),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text('Unknown person detected',
-                      style: Theme.of(context)
-                          .textTheme
-                          .titleLarge
-                          ?.copyWith(color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white),
-                  onPressed: () => Navigator.of(context).pop(),
-                ),
-              ]),
+              title: 'Unknown person detected',
+              subtitle: DateFormat('HH:mm:ss · d MMM').format(event.detectedAt),
+              onClose: () => Navigator.of(context).pop(),
             ),
             if (photo != null) Image.memory(photo, height: 240, fit: BoxFit.cover, gaplessPlayback: true),
             Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 Text(event.description ?? "Someone who is not a registered driver is in the driver's seat.",
-                    style: Theme.of(context).textTheme.bodyLarge),
-                const SizedBox(height: 4),
-                Text(DateFormat('HH:mm:ss, d MMM').format(event.detectedAt),
-                    style: Theme.of(context).textTheme.bodySmall),
-                const SizedBox(height: 12),
+                    style: textTheme.bodyLarge),
+                const SizedBox(height: 16),
                 Row(children: [
-                  Icon(icon, color: color, size: 20),
-                  const SizedBox(width: 8),
+                  Icon(icon, color: readable(context, color), size: 20),
+                  const SizedBox(width: 10),
                   Expanded(child: Text(text)),
                 ]),
-                const SizedBox(height: 8),
-                const Text('Driver monitoring is paused until a registered driver is recognised.',
-                    style: TextStyle(fontSize: 12)),
-                const SizedBox(height: 16),
-                if (context.read<AuthState>().user?.role != 'guest')
+                const SizedBox(height: 10),
+                Text('Driver monitoring is paused until a registered driver is recognised.', style: textTheme.bodySmall),
+                const SizedBox(height: 20),
+                if (context.read<AuthState>().user?.role != 'guest') ...[
                   FilledButton.icon(
                     onPressed: () {
                       final nav = Navigator.of(context);
                       nav.pop();
                       nav.push(MaterialPageRoute(builder: (_) => const LiveScreen()));
                     },
-                    style: FilledButton.styleFrom(backgroundColor: criticalColor, foregroundColor: Colors.white),
-                    icon: const Icon(Icons.videocam),
+                    style: FilledButton.styleFrom(
+                        backgroundColor: criticalColor, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(50)),
+                    icon: const Icon(Icons.videocam_outlined),
                     label: const Text('Watch live camera'),
                   ),
-                const SizedBox(height: 8),
-                OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close')),
+                  const SizedBox(height: 8),
+                ],
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                  child: const Text('Close'),
+                ),
               ]),
             ),
           ]),
@@ -167,7 +158,6 @@ class _AlertPopupState extends State<AlertPopup> {
     if (backToSafe) _autoClose ??= Timer(const Duration(seconds: 3), _close);
 
     final color = backToSafe ? safeColor : (escalated ? criticalColor : severityColor(event.severity));
-    final onColor = backToSafe || event.isCritical || escalated ? Colors.white : Colors.black;
 
     // detectedAt is the Pi's time: compare with the Pi's clock, not the phone's.
     final deadline = event.detectedAt.add(Duration(seconds: live.ackWindowSec));
@@ -178,82 +168,129 @@ class _AlertPopupState extends State<AlertPopup> {
     final detail = backToSafe
         ? 'The driver is back to normal.'
         : event.description ?? (event.isCritical ? 'Critical safety alert' : 'Safety warning');
+    final textTheme = Theme.of(context).textTheme;
 
     return Dialog(
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380),
+        constraints: const BoxConstraints(maxWidth: 400),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // Coloured header
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 300),
+          _PopupHeader(
+            icon: backToSafe ? Icons.check : (escalated ? Icons.sos : eventIcon(event.type)),
             color: color,
-            padding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
-            child: Row(children: [
-              Icon(backToSafe ? Icons.check_circle : (escalated ? Icons.sos : eventIcon(event.type)),
-                  color: onColor, size: 32),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(title,
-                    style:
-                        Theme.of(context).textTheme.titleLarge?.copyWith(color: onColor, fontWeight: FontWeight.bold)),
-              ),
-              IconButton(
-                icon: Icon(Icons.close, color: onColor),
-                tooltip: stillActive ? 'Hide (the alert stays active)' : 'Close',
-                onPressed: _close,
-              ),
-            ]),
+            title: title,
+            subtitle: '${event.isCritical ? 'Critical' : 'Warning'} · ${DateFormat('HH:mm:ss').format(event.detectedAt)}',
+            onClose: _close,
+            closeTooltip: stillActive ? 'Hide (the alert stays active)' : 'Close',
           ),
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(detail, style: Theme.of(context).textTheme.bodyLarge),
-              const SizedBox(height: 4),
-              Text(DateFormat('HH:mm:ss, d MMM').format(event.detectedAt),
-                  style: Theme.of(context).textTheme.bodySmall),
+              Text(detail, style: textTheme.bodyLarge),
               if (event.lat != null && !backToSafe)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
                     onPressed: () => launchUrl(Uri.parse('https://maps.google.com/?q=${event.lat},${event.lng}')),
-                    icon: const Icon(Icons.place, size: 18),
+                    icon: const Icon(Icons.place_outlined, size: 18),
                     label: Text('${event.lat!.toStringAsFixed(5)}, ${event.lng!.toStringAsFixed(5)}'),
                   ),
                 ),
               if (event.isCritical && stillActive) ...[
-                const SizedBox(height: 12),
-                Text(
-                  secondsLeft > 0
-                      ? 'Emergency contacts will be alerted in ${secondsLeft.ceil()} s'
-                      : 'Alerting emergency contacts…',
-                ),
-                const SizedBox(height: 6),
-                LinearProgressIndicator(
-                  value: (secondsLeft / live.ackWindowSec).clamp(0, 1).toDouble(),
-                  color: criticalColor,
-                  minHeight: 6,
+                const SizedBox(height: 20),
+                Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Expanded(
+                    child: Text(secondsLeft > 0 ? 'Emergency contacts will be alerted in' : 'Alerting emergency contacts…',
+                        style: textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                  ),
+                  if (secondsLeft > 0)
+                    Text('${secondsLeft.ceil()} s',
+                        style: textTheme.headlineSmall?.copyWith(
+                            color: readable(context, criticalColor),
+                            fontFeatures: const [FontFeature.tabularFigures()])),
+                ]),
+                const SizedBox(height: 10),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: (secondsLeft / live.ackWindowSec).clamp(0, 1).toDouble(),
+                    color: criticalColor,
+                    minHeight: 6,
+                  ),
                 ),
               ],
               if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(_error!, style: const TextStyle(color: criticalColor, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                Text(_error!, style: TextStyle(color: readable(context, criticalColor), fontWeight: FontWeight.w600)),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: 20),
               if (stillActive)
                 FilledButton.icon(
                   onPressed: _busy ? null : _acknowledge,
-                  style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: onColor),
-                  icon: const Icon(Icons.check_circle),
-                  label: Text(_busy ? 'Sending…' : "I'm OK — Acknowledge"),
+                  style: FilledButton.styleFrom(
+                      backgroundColor: color,
+                      foregroundColor: event.isCritical ? Colors.white : Colors.black,
+                      minimumSize: const Size.fromHeight(52)),
+                  icon: const Icon(Icons.check),
+                  label: Text(_busy ? 'Sending…' : "I'm OK — acknowledge"),
                 )
               else
-                OutlinedButton(onPressed: _close, child: const Text('Close')),
+                OutlinedButton(
+                  onPressed: _close,
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                  child: const Text('Close'),
+                ),
             ]),
           ),
         ]),
       ),
+    );
+  }
+}
+
+/// Popup header: a soft tint of the alert colour, a solid icon disc, the title
+/// and a close button.
+class _PopupHeader extends StatelessWidget {
+  const _PopupHeader({required this.icon, required this.color, required this.title, this.subtitle, this.onClose,
+      this.closeTooltip = 'Close'});
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onClose;
+  final String closeTooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      color: tint(context, color),
+      padding: const EdgeInsets.fromLTRB(20, 20, 8, 20),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          child: Icon(icon, color: Colors.white, size: 24),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, style: text.titleLarge?.copyWith(color: readable(context, color))),
+              if (subtitle != null) ...[
+                const SizedBox(height: 2),
+                Text(subtitle!, style: text.bodySmall),
+              ],
+            ]),
+          ),
+        ),
+        IconButton(icon: const Icon(Icons.close), tooltip: closeTooltip, onPressed: onClose),
+      ]),
     );
   }
 }

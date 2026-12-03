@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../api/api_client.dart';
 import '../models.dart';
 import '../state/auth_state.dart';
+import '../theme.dart';
+import '../widgets.dart';
 
 const maxContacts = 5;
 
@@ -68,43 +70,68 @@ class _ContactsScreenState extends State<ContactsScreen> {
     final full = (contacts?.length ?? 0) >= maxContacts;
 
     return Scaffold(
-      appBar: AppBar(title: Text('Emergency contacts${contacts == null ? '' : ' (${contacts.length}/$maxContacts)'}')),
-      floatingActionButton: owner && contacts != null && !full
-          ? FloatingActionButton.extended(
-              onPressed: _edit, icon: const Icon(Icons.person_add), label: const Text('Add contact'))
-          : null,
+      appBar: AppBar(title: const Text('Emergency contacts')),
       body: contacts == null
           ? Center(child: _error == null ? const CircularProgressIndicator() : Text(_error!))
           : ListView(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
               children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+                  child: Text(
+                      'If an alert is not acknowledged in time, these people get a message with the vehicle\'s '
+                      'location, in priority order. ${contacts.length} of $maxContacts added.',
+                      style: Theme.of(context).textTheme.bodySmall),
+                ),
                 if (contacts.isEmpty)
                   Card(
-                    color: Theme.of(context).colorScheme.errorContainer,
-                    child: const ListTile(
-                      leading: Icon(Icons.warning),
-                      title: Text('Add at least one emergency contact'),
-                      subtitle: Text('Escalation cannot reach anyone until you do.'),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    color: tint(context, criticalColor),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(radius),
+                      side: BorderSide(color: criticalColor.withValues(alpha: 0.3)),
                     ),
-                  ),
-                if (full)
-                  const Padding(
-                    padding: EdgeInsets.all(8),
-                    child: Text('You have the maximum of 5 contacts. Remove one to add another.'),
-                  ),
-                for (final c in contacts)
-                  Card(
                     child: ListTile(
-                      leading: CircleAvatar(child: Text('${c.priority}')),
-                      title: Text(c.name),
-                      subtitle: Text([c.phone, c.relationship, c.email].whereType<String>().where((s) => s.isNotEmpty).join(' • ')),
-                      trailing: owner
-                          ? Row(mainAxisSize: MainAxisSize.min, children: [
-                              IconButton(icon: const Icon(Icons.edit), tooltip: 'Edit', onPressed: () => _edit(c)),
-                              IconButton(icon: const Icon(Icons.delete), tooltip: 'Remove', onPressed: () => _delete(c)),
-                            ])
-                          : null,
+                      leading: Icon(Icons.warning_amber_rounded, color: readable(context, criticalColor)),
+                      title: const Text('Add at least one emergency contact'),
+                      subtitle: const Text('Escalation cannot reach anyone until you do.'),
                     ),
+                  ),
+                if (contacts.isNotEmpty)
+                  Group(children: [
+                    for (final c in contacts)
+                      ListTile(
+                        minVerticalPadding: 12,
+                        leading: Avatar(name: c.name),
+                        title: Text(c.name),
+                        subtitle: Text([
+                          c.phone,
+                          [
+                            'Priority ${c.priority}',
+                            if ((c.relationship ?? '').isNotEmpty) c.relationship!,
+                          ].join(' · '),
+                          if ((c.email ?? '').isNotEmpty) c.email!,
+                        ].join('\n')),
+                        onTap: owner ? () => _edit(c) : null,
+                        trailing: owner
+                            ? PopupMenuButton<String>(
+                                icon: const Icon(Icons.more_horiz),
+                                onSelected: (v) => v == 'edit' ? _edit(c) : _delete(c),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                                  PopupMenuItem(value: 'delete', child: Text('Remove')),
+                                ],
+                              )
+                            : null,
+                      ),
+                    if (owner && !full) AddRow(icon: Icons.person_add_alt, label: 'Add contact', onTap: _edit),
+                  ]),
+                if (owner && contacts.isEmpty)
+                  FilledButton.icon(
+                    onPressed: _edit,
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+                    icon: const Icon(Icons.person_add_alt),
+                    label: const Text('Add contact'),
                   ),
               ],
             ),

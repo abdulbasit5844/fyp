@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../state/auth_state.dart';
+import '../widgets.dart';
 
 /// Sign-in and registration (FR5.1, FR5.2) on one screen with a mode toggle.
 class LoginScreen extends StatefulWidget {
@@ -21,6 +22,7 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _register = false;
   bool _busy = false;
   bool _obscure = true;
+  bool _editServer = false; // the address field shows only when the user wants to change it
   String? _error;
 
   @override
@@ -30,6 +32,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    if (Uri.tryParse(_server.text)?.hasScheme != true) setState(() => _editServer = true);
     if (!_form.currentState!.validate()) return;
     setState(() {
       _busy = true;
@@ -49,112 +52,187 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  void _forgot() => showModalBottomSheet<void>(
+        context: context,
+        builder: (c) => Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Forgot your password?', style: Theme.of(c).textTheme.titleLarge),
+            const SizedBox(height: 12),
+            const Text('Family members and guests: ask the vehicle owner to reset it under Family & guests.'),
+            const SizedBox(height: 12),
+            const Text('Owner: on the vehicle unit, run'),
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(c).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const SelectableText('cd ~/dms/backend && npm run reset-password -- your@email',
+                  style: TextStyle(fontFamily: 'Menlo', fontFamilyFallback: ['monospace'], fontSize: 14)),
+            ),
+          ]),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final host = Uri.tryParse(_server.text)?.authority;
     return Scaffold(
-      body: Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Form(
-              key: _form,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Icon(Icons.shield_moon, size: 64, color: scheme.primary),
-                  const SizedBox(height: 12),
-                  Text('Driver Safety', textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.headlineMedium),
-                  const SizedBox(height: 4),
-                  Text(_register ? 'Create your owner account' : 'Sign in to your vehicle',
-                      textAlign: TextAlign.center),
-                  const SizedBox(height: 24),
-                  TextFormField(
-                    controller: _server,
-                    decoration: const InputDecoration(
-                      labelText: 'Vehicle unit address',
-                      helperText: 'http://raspberrypi.local:3000, or the Pi\'s IP, e.g. http://10.204.129.249:3000',
-                      prefixIcon: Icon(Icons.router),
-                    ),
-                    keyboardType: TextInputType.url,
-                    validator: (v) => Uri.tryParse(v ?? '')?.hasScheme == true ? null : 'Enter a URL like http://raspberrypi.local:3000',
-                  ),
-                  const SizedBox(height: 12),
-                  if (_register) ...[
-                    TextFormField(
-                      controller: _name,
-                      decoration: const InputDecoration(labelText: 'Full name', prefixIcon: Icon(Icons.person)),
-                      textCapitalization: TextCapitalization.words,
-                      validator: (v) => (v ?? '').trim().isEmpty ? 'Enter your name' : null,
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  TextFormField(
-                    controller: _email,
-                    decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.email)),
-                    keyboardType: TextInputType.emailAddress,
-                    autofillHints: const [AutofillHints.email],
-                    validator: (v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch((v ?? '').trim())
-                        ? null
-                        : 'Enter a valid email address',
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: _password,
-                    obscureText: _obscure,
-                    decoration: InputDecoration(
-                      labelText: 'Password',
-                      prefixIcon: const Icon(Icons.lock),
-                      suffixIcon: IconButton(
-                        icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
-                        onPressed: () => setState(() => _obscure = !_obscure),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: AutofillGroup(
+                child: Form(
+                  key: _form,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Align(alignment: Alignment.centerLeft, child: AppMark(size: 52)),
+                      const SizedBox(height: 28),
+                      Text(_register ? 'Create your account' : 'Sign in', style: theme.textTheme.headlineMedium),
+                      const SizedBox(height: 6),
+                      Text(
+                        _register
+                            ? 'You will be the owner of this vehicle unit.'
+                            : 'Driver Safety keeps watch while you drive.',
+                        style: theme.textTheme.bodyLarge?.copyWith(color: muted),
                       ),
-                    ),
-                    validator: (v) => (v ?? '').length < 8 ? 'At least 8 characters' : null,
-                    onFieldSubmitted: (_) => _register ? null : _submit(),
+                      const SizedBox(height: 28),
+                      if (_editServer) ...[
+                        TextFormField(
+                          controller: _server,
+                          autofocus: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Vehicle unit address',
+                            helperText: 'http://raspberrypi.local:3000, or the unit\'s IP, e.g. http://10.204.129.249:3000',
+                            prefixIcon: Icon(Icons.router_outlined),
+                          ),
+                          keyboardType: TextInputType.url,
+                          autocorrect: false,
+                          onChanged: (_) => setState(() {}),
+                          validator: (v) =>
+                              Uri.tryParse(v ?? '')?.hasScheme == true ? null : 'Enter a URL like http://raspberrypi.local:3000',
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      if (_register) ...[
+                        TextFormField(
+                          controller: _name,
+                          decoration: const InputDecoration(labelText: 'Full name', prefixIcon: Icon(Icons.person_outline)),
+                          textCapitalization: TextCapitalization.words,
+                          autofillHints: const [AutofillHints.name],
+                          validator: (v) => (v ?? '').trim().isEmpty ? 'Enter your name' : null,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      TextFormField(
+                        controller: _email,
+                        decoration: const InputDecoration(labelText: 'Email', prefixIcon: Icon(Icons.mail_outline)),
+                        keyboardType: TextInputType.emailAddress,
+                        autocorrect: false,
+                        autofillHints: const [AutofillHints.email],
+                        validator: (v) => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch((v ?? '').trim())
+                            ? null
+                            : 'Enter a valid email address',
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: _password,
+                        obscureText: _obscure,
+                        autofillHints: [_register ? AutofillHints.newPassword : AutofillHints.password],
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            tooltip: _obscure ? 'Show password' : 'Hide password',
+                            icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                            onPressed: () => setState(() => _obscure = !_obscure),
+                          ),
+                        ),
+                        validator: (v) => (v ?? '').length < 8 ? 'At least 8 characters' : null,
+                        onFieldSubmitted: (_) => _register ? null : _submit(),
+                      ),
+                      if (_register) ...[
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _confirm,
+                          obscureText: _obscure,
+                          decoration:
+                              const InputDecoration(labelText: 'Confirm password', prefixIcon: Icon(Icons.lock_outline)),
+                          validator: (v) => v != _password.text ? 'Passwords do not match' : null,
+                        ),
+                      ] else
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(onPressed: _forgot, child: const Text('Forgot password?')),
+                        ),
+                      if (_error != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.error.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Icon(Icons.error_outline, size: 20, color: theme.colorScheme.error),
+                            const SizedBox(width: 10),
+                            Expanded(child: Text(_error!, style: TextStyle(color: theme.colorScheme.error))),
+                          ]),
+                        ),
+                      ],
+                      SizedBox(height: _register ? 24 : 12),
+                      FilledButton(
+                        onPressed: _busy ? null : _submit,
+                        style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                        child: _busy
+                            ? SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.onPrimary))
+                            : Text(_register ? 'Create account' : 'Sign in'),
+                      ),
+                      const SizedBox(height: 20),
+                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        Text(_register ? 'Already have an account?' : 'New here?',
+                            style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => setState(() {
+                                    _register = !_register;
+                                    _error = null;
+                                  }),
+                          child: Text(_register ? 'Sign in' : 'Create an account'),
+                        ),
+                      ]),
+                      if (!_editServer) ...[
+                        const SizedBox(height: 24),
+                        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Icon(Icons.router_outlined, size: 18, color: muted),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(host == null || host.isEmpty ? _server.text : host,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall),
+                          ),
+                          TextButton(
+                            onPressed: () => setState(() => _editServer = true),
+                            child: const Text('Change'),
+                          ),
+                        ]),
+                      ],
+                    ],
                   ),
-                  if (_register) ...[
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _confirm,
-                      obscureText: _obscure,
-                      decoration: const InputDecoration(labelText: 'Confirm password', prefixIcon: Icon(Icons.lock_outline)),
-                      validator: (v) => v != _password.text ? 'Passwords do not match' : null,
-                    ),
-                  ],
-                  if (_error != null) ...[
-                    const SizedBox(height: 16),
-                    Text(_error!, style: TextStyle(color: scheme.error)),
-                  ],
-                  const SizedBox(height: 24),
-                  FilledButton(
-                    onPressed: _busy ? null : _submit,
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                    child: _busy
-                        ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
-                        : Text(_register ? 'Create account' : 'Sign in'),
-                  ),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: _busy ? null : () => setState(() {
-                      _register = !_register;
-                      _error = null;
-                    }),
-                    child: Text(_register ? 'Already have an account? Sign in' : 'New here? Create an account'),
-                  ),
-                  if (!_register)
-                    TextButton(
-                      onPressed: () => ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-                        duration: Duration(seconds: 10),
-                        content: Text('Family members and guests: ask the vehicle owner to reset it under '
-                            'Family & guests.\nOwner: on the vehicle unit run '
-                            '"cd ~/dms/backend && npm run reset-password -- your@email".'),
-                      )),
-                      child: const Text('Forgot password?'),
-                    ),
-                ],
+                ),
               ),
             ),
           ),

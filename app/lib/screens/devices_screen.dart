@@ -9,6 +9,7 @@ import '../state/auth_state.dart';
 import '../state/live_state.dart';
 import '../theme.dart';
 import '../photo_cache.dart';
+import '../widgets.dart';
 import 'enroll_dialog.dart';
 
 /// Pair the Raspberry Pi with this account and manage the drivers whose faces
@@ -141,56 +142,67 @@ class _DevicesScreenState extends State<DevicesScreen> {
           await _loadDrivers();
         },
         child: ListView(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
           children: [
-            Text('Vehicle units', style: Theme.of(context).textTheme.titleMedium),
-            for (final d in live.devices)
-              Card(
-                child: ListTile(
-                  leading: Icon(Icons.memory, color: d.online ? safeColor : Colors.grey),
+            const SectionLabel('Vehicle units'),
+            Group(children: [
+              for (final d in live.devices)
+                ListTile(
+                  minVerticalPadding: 12,
+                  leading: IconDisc(
+                      icon: Icons.memory,
+                      color: d.online ? safeColor : Theme.of(context).colorScheme.onSurfaceVariant),
                   title: Text(d.name),
-                  subtitle: Text('${d.deviceId} • ${d.online ? 'online' : 'offline'}'
-                      '${d.lastSeenAt != null ? ' • seen ${DateFormat('d MMM HH:mm').format(d.lastSeenAt!)}' : ''}'),
+                  subtitle: Text('${d.deviceId}'
+                      '${d.lastSeenAt != null ? ' · seen ${DateFormat('d MMM, HH:mm').format(d.lastSeenAt!)}' : ''}'),
+                  trailing: StatusBadge(
+                      label: d.online ? 'Online' : 'Offline',
+                      color: d.online ? safeColor : Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
-              ),
-            if (live.devices.isEmpty) const ListTile(title: Text('No vehicle unit paired')),
-            if (owner)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(onPressed: _pair, icon: const Icon(Icons.link), label: const Text('Pair a unit')),
-              ),
-            const Divider(height: 32),
-            Text('Drivers', style: Theme.of(context).textTheme.titleMedium),
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 4),
-              child: Text('The unit checks the driver\'s face before monitoring. Enroll each driver while they sit '
-                  'in front of the camera.'),
+              if (live.devices.isEmpty)
+                const ListTile(title: Text('No vehicle unit paired'), subtitle: Text('Pair the Raspberry Pi in your car.')),
+              if (owner) AddRow(icon: Icons.link, label: 'Pair a unit', onTap: _pair),
+            ]),
+            const SectionLabel('Drivers'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+              child: Text("The unit checks the driver's face before monitoring. Enroll each driver while they sit "
+                  'in front of the camera.',
+                  style: Theme.of(context).textTheme.bodySmall),
             ),
-            if (_error != null) Text(_error!),
-            for (final d in _drivers)
-              Card(
-                child: ListTile(
-                  leading: CircleAvatar(
-                    radius: 24,
-                    backgroundImage: switch (PhotoCache.decode(d.photo)) {
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              ),
+            Group(children: [
+              for (final d in _drivers)
+                ListTile(
+                  minVerticalPadding: 12,
+                  leading: Avatar(
+                    name: d.displayName,
+                    photo: switch (PhotoCache.decode(d.photo)) {
                       final bytes? => MemoryImage(bytes),
                       null => null,
                     },
-                    child: PhotoCache.decode(d.photo) == null ? const Icon(Icons.person) : null,
                   ),
-                  title: Text('${d.displayName}${d.isPrimary ? ' (primary)' : ''}'),
-                  subtitle: Row(children: [
-                    Icon(d.isAuthorized ? Icons.verified_user : Icons.block,
-                        size: 16, color: d.isAuthorized ? safeColor : criticalColor),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text('${d.isAuthorized ? 'Allowed' : 'Blocked'} • '
-                          '${d.enrolled ? 'Face enrolled' : 'Face not enrolled yet'}'),
-                    ),
+                  title: Row(children: [
+                    Flexible(child: Text(d.displayName, overflow: TextOverflow.ellipsis)),
+                    if (d.isPrimary) ...[
+                      const SizedBox(width: 8),
+                      Text('Primary', style: Theme.of(context).textTheme.bodySmall),
+                    ],
                   ]),
+                  subtitle: Text(
+                    '${d.isAuthorized ? 'Allowed' : 'Blocked'} · ${d.enrolled ? 'Face enrolled' : 'Face not enrolled'}',
+                    style: d.isAuthorized
+                        ? null
+                        : TextStyle(color: readable(context, criticalColor)),
+                  ),
                   onTap: owner && !d.enrolled ? () => _enroll(d) : null,
                   trailing: owner
                       ? PopupMenuButton<String>(
+                          icon: const Icon(Icons.more_horiz),
                           onSelected: (v) => switch (v) {
                             'enroll' => _enroll(d),
                             'auth' => _toggleAuthorized(d),
@@ -202,15 +214,12 @@ class _DevicesScreenState extends State<DevicesScreen> {
                             const PopupMenuItem(value: 'delete', child: Text('Remove')),
                           ],
                         )
-                      : null,
+                      : (d.enrolled ? null : const StatusBadge(label: 'Not enrolled', color: warningColor)),
                 ),
-              ),
-            if (owner)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                    onPressed: _addDriver, icon: const Icon(Icons.person_add), label: const Text('Add driver')),
-              ),
+              if (_drivers.isEmpty)
+                const ListTile(title: Text('No drivers yet'), subtitle: Text('Add each person who drives this car.')),
+              if (owner) AddRow(icon: Icons.person_add_alt, label: 'Add driver', onTap: _addDriver),
+            ]),
           ],
         ),
       ),

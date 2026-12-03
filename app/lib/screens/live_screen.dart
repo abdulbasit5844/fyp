@@ -256,7 +256,7 @@ class _LiveScreenState extends State<LiveScreen> {
             ),
             const SizedBox(height: 6),
             const Text("Higher quality needs a stronger Wi-Fi signal. These are the camera's limits.",
-                textAlign: TextAlign.center, style: TextStyle(color: Colors.white38, fontSize: 12)),
+                textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 14)),
           ]),
         ),
       );

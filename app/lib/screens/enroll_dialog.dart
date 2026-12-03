@@ -211,11 +211,11 @@ class _EnrollDialogState extends State<_EnrollDialog> {
   Widget _banner(IconData icon, Color? color, String text) => Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: (color ?? Colors.blueGrey).withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(8),
+          color: color == null ? Theme.of(context).colorScheme.surfaceContainerHighest : tint(context, color),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Row(children: [
-          Icon(icon, color: color),
+          Icon(icon, color: color == null ? null : readable(context, color)),
           const SizedBox(width: 10),
           Expanded(child: Text(text)),
         ]),

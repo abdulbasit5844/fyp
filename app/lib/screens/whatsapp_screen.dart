@@ -152,12 +152,12 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Your WhatsApp number', style: TextStyle(fontWeight: FontWeight.bold)),
+            Text('Your WhatsApp number', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 4),
-            const Text(
+            Text(
               "Gets a message with a photo when someone who is not a registered driver sits in the driver's seat. "
               'Use a different number from the linked one: WhatsApp does not notify you about messages you send yourself.',
-              style: TextStyle(fontSize: 12),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             const SizedBox(height: 8),
             Row(children: [
@@ -180,7 +180,7 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
       'connected' => (Icons.check_circle, safeColor, 'Connected as +${s['phone'] ?? ''}'),
       'qr' => (Icons.qr_code_2, warningColor, 'Waiting for the QR code to be scanned'),
       'connecting' => (Icons.sync, warningColor, 'Connecting to WhatsApp…'),
-      _ => (Icons.link_off, Colors.blueGrey, 'Not linked'),
+      _ => (Icons.link_off, Theme.of(context).colorScheme.onSurfaceVariant, 'Not linked'),
     };
     return Card(
       color: color.withValues(alpha: 0.12),
@@ -246,10 +246,10 @@ class _WhatsAppScreenState extends State<WhatsAppScreen> {
             label: const Text('Link WhatsApp'),
           ),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             'Use a spare SIM if you can: this uses WhatsApp\'s linked-device feature unofficially, so WhatsApp '
             'could restrict the number. Contacts need no setup.',
-            style: TextStyle(fontSize: 12),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ];
     }
