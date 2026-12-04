@@ -107,11 +107,19 @@ async function unlink() {
   return getStatus();
 }
 
+// Linked but not connected is almost always the Pi being offline: say so, so the
+// message is kept and sent again later instead of being given up on.
+function notConnected() {
+  if (config.whatsapp.enabled && hasSession()) {
+    if (!sock && !starting) connect().catch(onError);
+    return { ok: false, error: 'WhatsApp is offline (no internet on the vehicle unit?)', offline: true };
+  }
+  return { ok: false, error: 'WhatsApp not configured: link it in Settings → WhatsApp alerts' };
+}
+
 async function sendText(phone, text) {
   if (testSender) return testSender(phone, text);
-  if (state.status !== 'connected' || !sock) {
-    return { ok: false, error: 'WhatsApp not configured: link it in Settings → WhatsApp alerts' };
-  }
+  if (state.status !== 'connected' || !sock) return notConnected();
   const digits = String(phone).replace(/\D/g, '');
   const [found] = (await sock.onWhatsApp(digits)) || [];
   if (!found?.exists) return { ok: false, error: `${phone} is not on WhatsApp` };
@@ -122,9 +130,7 @@ async function sendText(phone, text) {
 // A JPEG with a caption (the unknown-driver photo).
 async function sendImage(phone, jpeg, caption) {
   if (testSender) return testSender(phone, caption, jpeg);
-  if (state.status !== 'connected' || !sock) {
-    return { ok: false, error: 'WhatsApp not configured: link it in Settings → WhatsApp alerts' };
-  }
+  if (state.status !== 'connected' || !sock) return notConnected();
   const digits = String(phone).replace(/\D/g, '');
   const [found] = (await sock.onWhatsApp(digits)) || [];
   if (!found?.exists) return { ok: false, error: `${phone} is not on WhatsApp` };

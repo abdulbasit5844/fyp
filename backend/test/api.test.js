@@ -315,6 +315,71 @@ test('unknown driver: photo to the app, then WhatsApp with the photo to the owne
   whatsapp.setTestSender(null);
 });
 
+test('no internet on the unit: escalation messages wait and go out when it is back', async () => {
+  const { token } = state;
+  const { AlertLog } = require('../src/models');
+  notify.setQuickRetryMs(5);
+  let online = false;
+  const waSent = [];
+  whatsapp.setTestSender(async (phone, text) => {
+    if (!online) return { ok: false, error: 'WhatsApp is offline (no internet on the vehicle unit?)', offline: true };
+    waSent.push({ phone, text });
+    return { ok: true, id: 'wa-late' };
+  });
+  const broadcasts = [];
+  const realBroadcast = ws.broadcast;
+  ws.broadcast = (owner, type, data) => broadcasts.push({ type, data });
+  try {
+    await edge('pi-test', 'event', { eventId: 'off1', type: 'drowsiness', severity: 'critical', detectedAt: new Date().toISOString() });
+    await edge('pi-test', 'event/escalate', { eventId: 'off1', location: { lat: 33.6844, lng: 73.0479 } });
+    await new Promise((res) => setTimeout(res, 300));
+    let r = await api('GET', '/api/events?limit=50', { token });
+    const ev = r.body.items.find((e) => e.status === 'escalated' && e.eventType === 'drowsiness');
+    r = await api('GET', `/api/events/${ev.id}`, { token });
+    let wa = r.body.notifications.find((n) => n.channel === 'whatsapp');
+    assert.equal(wa.deliveryStatus, 'pending', 'kept, not given up');
+    assert.equal(wa.retry, undefined, 'the stored message is not exposed');
+    // Not configured is not something the internet fixes: that stays failed.
+    assert.equal(r.body.notifications.find((n) => n.channel === 'email').deliveryStatus, 'failed');
+    assert.equal(waSent.length, 0);
+
+    // Still offline: nothing sent, still waiting.
+    const later = (min) => new Date(Date.now() + min * 60 * 1000);
+    await notify.retryPending(later(1));
+    assert.equal((await AlertLog.findById(wa.id)).deliveryStatus, 'pending');
+
+    // Internet back: sent once, marked as delayed, the app is told.
+    online = true;
+    await notify.retryPending(later(2));
+    await notify.retryPending(later(3));
+    assert.equal(waSent.length, 1, 'sent exactly once');
+    assert.match(waSent[0].text, /Delayed: the vehicle unit had no internet/);
+    assert.match(waSent[0].text, /EMERGENCY ALERT/);
+    r = await api('GET', `/api/events/${ev.id}`, { token });
+    wa = r.body.notifications.find((n) => n.channel === 'whatsapp');
+    assert.equal(wa.deliveryStatus, 'sent');
+    const update = broadcasts.find((b) => b.type === 'escalation_delivery' && b.data.eventId === ev.id && b.data.notifications.some((n) => n.channel === 'whatsapp' && n.deliveryStatus === 'sent'));
+    assert.ok(update, 'the app sees the delivery change');
+    assert.equal(update.data.notifications.find((n) => n.channel === 'whatsapp').recipientContact.name, 'Dad');
+
+    // A message that waited too long is given up on, with the reason.
+    online = false;
+    await edge('pi-test', 'event', { eventId: 'off2', type: 'inattention', severity: 'critical', detectedAt: new Date().toISOString() });
+    await edge('pi-test', 'event/escalate', { eventId: 'off2' });
+    await new Promise((res) => setTimeout(res, 300));
+    const pending = await AlertLog.findOne({ deliveryStatus: 'pending', channel: 'whatsapp' });
+    assert.ok(pending);
+    await notify.retryPending(new Date(Date.now() + 7 * 60 * 60 * 1000));
+    const gaveUp = await AlertLog.findById(pending.id);
+    assert.equal(gaveUp.deliveryStatus, 'failed');
+    assert.match(gaveUp.error, /gave up/);
+  } finally {
+    ws.broadcast = realBroadcast;
+    whatsapp.setTestSender(null);
+    notify.setQuickRetryMs(2000);
+  }
+});
+
 test('face enrollment: request, live progress, result', async () => {
   const { token } = state;
   const sent = [];
@@ -437,7 +502,7 @@ test('family members see owner data but cannot change settings', async () => {
   assert.equal(r.status, 201);
   r = await api('POST', '/api/auth/login', { body: { email: 'sis@x.com', password: 'password123' } });
   const token = r.body.accessToken;
-  assert.equal((await api('GET', '/api/events', { token })).body.total, 6); // incl. the unknown-driver event
+  assert.equal((await api('GET', '/api/events', { token })).body.total, 8); // incl. the unknown-driver and no-internet events
   assert.equal((await api('PATCH', '/api/config', { token, body: { earThreshold: 0.2 } })).status, 403);
 });
 

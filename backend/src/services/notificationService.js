@@ -2,6 +2,7 @@ const fs = require('fs');
 const config = require('../config');
 const { User, EmergencyContact, AlertLog, SystemConfig } = require('../models');
 const whatsapp = require('./whatsappService');
+const ws = require('../realtime/wsHub');
 
 // --- Providers (both optional; missing credentials are logged, not fatal) ---
 
@@ -130,7 +131,45 @@ function escalationWhatsApp(event, ownerName) {
 
 // --- Delivery with retry and an AlertLog row per attempt (REL-3) ---
 
-async function deliver(log, sendFn) {
+// Errors that sending again later will not fix.
+const PERMANENT = /not configured|no registered device|is not on whatsapp|switched off|no whatsapp number|no app, no email|invalid|not a valid|unsubscribed/i;
+const RETRY_EVERY_MS = 30 * 1000;
+const GIVE_UP_AFTER_MS = 6 * 60 * 60 * 1000; // an emergency message older than this is no longer useful
+
+// What an escalation sends, kept as plain data so it can be sent again after an
+// internet outage (push tokens are looked up again at that time).
+async function sendPayload(p, delayedSince) {
+  const note = delayedSince ? delayNote(delayedSince) : null;
+  switch (p.kind) {
+    case 'push': {
+      const u = await User.findById(p.userId).select('+fcmTokens');
+      if (!u) return { ok: false, error: 'Recipient no longer exists' };
+      return sendPush(u.fcmTokens || [], { title: p.title, body: note ? `${note} ${p.body}` : p.body, data: p.data });
+    }
+    case 'sms': return sendSms(p.to, note ? `${note} ${p.body}` : p.body);
+    case 'email': return sendEmail(p.to, note ? {
+      subject: `[Delayed] ${p.subject}`,
+      text: `${note}\n\n${p.text}`,
+      html: `<p style="font-family:Arial,sans-serif;background:#fff3cd;padding:12px;border-radius:6px">${escapeHtml(note)}</p>${p.html}`,
+    } : p);
+    case 'whatsappText': return whatsapp.sendText(p.to, note ? `⏱ _${note}_\n${p.text}` : p.text);
+    case 'whatsappImage': return whatsapp.sendImage(p.to, Buffer.from(p.image, 'base64'), note ? `⏱ _${note}_\n${p.caption}` : p.caption);
+    default: return { ok: false, error: `Unknown message kind ${p.kind}` };
+  }
+}
+
+function delayNote(since) {
+  const t = new Date(since).toLocaleString('en-PK', { timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
+  return `Delayed: the vehicle unit had no internet. This alert was raised at ${t}.`;
+}
+
+const isRetryable = (error) => !PERMANENT.test(error || '');
+
+// Two quick tries. An escalation that still fails for a reason that may pass
+// (no internet) is kept as 'pending' and sent again by the retry worker.
+async function deliver(log, what) {
+  const payload = typeof what === 'function' ? null : what;
+  const sendFn = payload ? () => sendPayload(payload) : what;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     log.attempts = attempt;
     try {
@@ -140,15 +179,84 @@ async function deliver(log, sendFn) {
         break;
       }
       Object.assign(log, { deliveryStatus: 'failed', error: r.error });
-      if (/not configured|no registered device/i.test(r.error)) break; // retrying won't help
+      if (!isRetryable(r.error)) break; // retrying won't help
     } catch (e) {
       Object.assign(log, { deliveryStatus: 'failed', error: e.message });
     }
-    if (attempt === 1) await new Promise((r) => setTimeout(r, 2000));
+    if (attempt === 1) await new Promise((r) => setTimeout(r, quickRetryMs));
+  }
+  if (log.deliveryStatus === 'failed' && payload && log.alertType === 'escalation' && isRetryable(log.error)) {
+    Object.assign(log, { deliveryStatus: 'pending', nextAttemptAt: new Date(Date.now() + RETRY_EVERY_MS), retry: payload });
   }
   await log.save();
   return log;
 }
+
+let quickRetryMs = 2000;
+// Tests shorten the pause between the two quick tries.
+function setQuickRetryMs(ms) { quickRetryMs = ms; }
+
+async function populated(eventId) {
+  return AlertLog.find({ event: eventId }).populate({ path: 'recipientContact', select: 'name phone' }).sort({ createdAt: 1 });
+}
+
+// Sends again every escalation message that is waiting for the internet.
+// Each row is claimed atomically, so two sweeps never send the same message.
+let sweeping = false;
+async function retryPending(now = new Date()) {
+  if (sweeping) return 0;
+  sweeping = true;
+  const changed = new Map(); // eventId -> owner
+  let done = 0;
+  try {
+    for (let i = 0; i < 100; i += 1) {
+      const log = await AlertLog.findOneAndUpdate(
+        { deliveryStatus: 'pending', nextAttemptAt: { $lte: now } },
+        { $set: { nextAttemptAt: new Date(now.getTime() + RETRY_EVERY_MS) }, $inc: { attempts: 1 } },
+        { new: true, sort: { nextAttemptAt: 1 } },
+      ).select('+retry');
+      if (!log) break;
+      done += 1;
+      if (!log.retry) {
+        Object.assign(log, { deliveryStatus: 'failed', error: log.error || 'Nothing to resend', nextAttemptAt: undefined });
+      } else {
+        let r;
+        try { r = await sendPayload(log.retry, log.createdAt); } catch (e) { r = { ok: false, error: e.message }; }
+        if (r.ok) {
+          Object.assign(log, { deliveryStatus: 'sent', sentAt: new Date(), providerMessageId: r.id, error: undefined, nextAttemptAt: undefined, retry: undefined });
+          changed.set(String(log.event), log.owner);
+        } else if (!isRetryable(r.error) || now - log.createdAt > GIVE_UP_AFTER_MS) {
+          const gaveUp = isRetryable(r.error) ? ' (gave up: no internet for 6 hours)' : '';
+          Object.assign(log, { deliveryStatus: 'failed', error: `${r.error}${gaveUp}`, nextAttemptAt: undefined, retry: undefined });
+          changed.set(String(log.event), log.owner);
+        } else {
+          log.error = r.error;
+          // Still offline: leave the rest for the next sweep instead of waiting on every timeout now.
+          if (r.offline || /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|fetch failed|offline/i.test(r.error || '')) {
+            await log.save();
+            break;
+          }
+        }
+      }
+      await log.save();
+    }
+  } finally {
+    sweeping = false;
+  }
+  for (const [eventId, owner] of changed) {
+    const logs = await populated(eventId);
+    ws.broadcast(owner, 'escalation_delivery', { eventId, notifications: logs.map((l) => l.toJSON()) });
+  }
+  return done;
+}
+
+let timer = null;
+function startRetryWorker() {
+  if (timer) return;
+  timer = setInterval(() => retryPending().catch((e) => console.error('[notify] retry sweep failed:', e.message)), RETRY_EVERY_MS);
+  timer.unref();
+}
+function stopRetryWorker() { clearInterval(timer); timer = null; }
 
 const LABELS = {
   drowsiness: 'Drowsiness detected',
@@ -198,14 +306,16 @@ async function notifyEscalation(event, ownerName) {
 
   const pushOrSms = (c, base) => {
     if (c.linkedUser?.fcmTokens?.length) {
-      return deliver(new AlertLog({ ...base, channel: 'push', recipientUser: c.linkedUser._id }), () => sendPush(c.linkedUser.fcmTokens, {
+      return deliver(new AlertLog({ ...base, channel: 'push', recipientUser: c.linkedUser._id }), {
+        kind: 'push',
+        userId: c.linkedUser._id,
         title: 'Emergency alert',
         body: text,
         data: { kind: 'escalation', eventId: event.id },
-      }));
+      });
     }
     if (c.notifyBySms && cfg?.notifications.smsFallback) {
-      return deliver(new AlertLog({ ...base, channel: 'sms' }), () => sendSms(c.phone, text));
+      return deliver(new AlertLog({ ...base, channel: 'sms' }), { kind: 'sms', to: c.phone, body: text });
     }
     if (c.email || whatsappOn) return null; // email / WhatsApp reach this contact instead
     return deliver(new AlertLog({ ...base, channel: 'sms' }), async () => ({
@@ -218,10 +328,10 @@ async function notifyEscalation(event, ownerName) {
     const base = { event: event._id, owner: event.owner, alertType: 'escalation', recipientContact: c._id };
     // Email and WhatsApp go out alongside push/SMS: they need no app or SMS credit on the contact's side.
     const byEmail = c.email
-      ? deliver(new AlertLog({ ...base, channel: 'email' }), () => sendEmail(c.email, { ...email, text }))
+      ? deliver(new AlertLog({ ...base, channel: 'email' }), { kind: 'email', to: c.email, ...email, text })
       : null;
     const byWhatsApp = whatsappOn
-      ? deliver(new AlertLog({ ...base, channel: 'whatsapp' }), () => whatsapp.sendText(c.phone, waText))
+      ? deliver(new AlertLog({ ...base, channel: 'whatsapp' }), { kind: 'whatsappText', to: c.phone, text: waText })
       : null;
     return [byEmail, byWhatsApp, pushOrSms(c, base)].filter(Boolean);
   });
@@ -231,7 +341,7 @@ async function notifyEscalation(event, ownerName) {
   if (owner) {
     jobs.push(deliver(
       new AlertLog({ event: event._id, owner: event.owner, alertType: 'escalation', channel: 'push', recipientUser: owner._id }),
-      () => sendPush(owner.fcmTokens, { title: 'Emergency contacts notified', body: text, data: { kind: 'escalation', eventId: event.id } })
+      { kind: 'push', userId: owner._id, title: 'Emergency contacts notified', body: text, data: { kind: 'escalation', eventId: event.id } }
     ));
   }
   return Promise.all(jobs);
@@ -262,9 +372,12 @@ async function notifyUnknownDriver(event, photo, device) {
     Object.assign(log, { deliveryStatus: 'failed', error });
     return [await log.save()];
   }
-  return [await deliver(log, () => (photo
-    ? whatsapp.sendImage(to, Buffer.from(photo, 'base64'), caption)
-    : whatsapp.sendText(to, caption)))];
+  return [await deliver(log, photo
+    ? { kind: 'whatsappImage', to, image: photo, caption }
+    : { kind: 'whatsappText', to, text: caption })];
 }
 
-module.exports = { locationOf, notifyOwnerAlert, notifyEscalation, notifyUnknownDriver, sendPush, sendSms, sendEmail, setMailTransport };
+module.exports = {
+  locationOf, notifyOwnerAlert, notifyEscalation, notifyUnknownDriver, sendPush, sendSms, sendEmail, setMailTransport,
+  retryPending, startRetryWorker, stopRetryWorker, setQuickRetryMs,
+};

@@ -18,11 +18,17 @@ const alertLogSchema = new mongoose.Schema(
     error: String,
     attempts: { type: Number, default: 0 },
     sentAt: Date,
+
+    // An escalation that could not go out because the Pi had no internet stays
+    // 'pending' and is sent again when the connection is back.
+    nextAttemptAt: Date,
+    retry: { type: mongoose.Schema.Types.Mixed, select: false, private: true }, // what to send
   },
   { timestamps: true }
 );
 
 alertLogSchema.plugin(toJSON);
 alertLogSchema.index({ event: 1 });
+alertLogSchema.index({ deliveryStatus: 1, nextAttemptAt: 1 });
 
 module.exports = mongoose.model('AlertLog', alertLogSchema);

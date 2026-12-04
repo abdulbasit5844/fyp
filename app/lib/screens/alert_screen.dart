@@ -34,6 +34,8 @@ class UnknownPersonPopup extends StatelessWidget {
     final (IconData icon, Color color, String text) = switch (whatsapp?.status) {
       'sent' => (Icons.check_circle, safeColor, 'Owner alerted on WhatsApp with this photo'),
       'failed' => (Icons.error, criticalColor, 'WhatsApp not sent: ${whatsapp!.error ?? 'unknown error'}'),
+      _ when whatsapp?.waitingForInternet ?? false =>
+        (Icons.wifi_off, warningColor, 'No internet on the vehicle unit: the WhatsApp alert will be sent when it is back'),
       _ => (Icons.schedule, warningColor, 'Alerting the owner on WhatsApp…'),
     };
     final photo = PhotoCache.decode(event.photo); // null if missing or not valid base64

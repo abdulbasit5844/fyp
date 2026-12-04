@@ -104,6 +104,12 @@ the pipeline prefers it automatically.
 
 Without these, escalations are still logged and shown in the app; delivery is recorded as failed with the reason.
 
+**No internet on the Pi.** Detection, alerts, clips and the event log all work offline (the app talks to the Pi
+directly). An escalation message (WhatsApp, email, SMS, push) that cannot go out because the Pi has no internet is
+kept as *pending* — the app shows "waiting for internet" — and the Pi sends it again every 30 s, marked as
+delayed with the original alert time, once the connection is back. After 6 hours without internet it is given up
+on and marked failed. Missing setup (e.g. email not configured) is not retried.
+
 ## Tests
 
 On a laptop the edge tests need Python 3.12 (MediaPipe has no wheels for 3.13+ yet):

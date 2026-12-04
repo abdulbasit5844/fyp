@@ -518,12 +518,12 @@ class _EventTile extends StatelessWidget {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: IconDisc(
-                  icon: n.status == 'sent' ? Icons.check : Icons.close,
-                  color: n.status == 'sent' ? safeColor : criticalColor,
+                  icon: switch (n.status) { 'sent' => Icons.check, 'pending' => Icons.schedule, _ => Icons.close },
+                  color: switch (n.status) { 'sent' => safeColor, 'pending' => warningColor, _ => criticalColor },
                   size: 36),
               title: Text(n.contactName ?? 'You'),
               subtitle: Text('${n.channel == 'sms' ? 'SMS' : n.channel[0].toUpperCase() + n.channel.substring(1)} · '
-                  '${n.status}${n.error != null ? ' — ${n.error}' : ''}'),
+                  '${n.statusText}'),
             ),
         ],
       ),

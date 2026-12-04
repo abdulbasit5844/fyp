@@ -117,6 +117,18 @@ class AlertDelivery {
 
   final String channel, alertType, status;
   final String? error, contactName;
+
+  /// Tried and failed for a reason that may pass (the vehicle unit has no
+  /// internet): the unit keeps it and sends it when the connection is back.
+  bool get waitingForInternet => status == 'pending' && error != null;
+
+  /// One line for the delivery lists.
+  String get statusText => switch (status) {
+        'sent' => 'sent',
+        _ when waitingForInternet => 'waiting for internet — will be sent when the vehicle unit is back online',
+        'pending' => 'sending…',
+        _ => 'failed${error != null ? ' — $error' : ''}',
+      };
 }
 
 class EmergencyContact {
