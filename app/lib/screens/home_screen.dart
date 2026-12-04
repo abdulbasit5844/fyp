@@ -15,6 +15,7 @@ import 'events_screen.dart';
 import 'change_password_dialog.dart';
 import 'live_screen.dart';
 import 'members_screen.dart';
+import 'power_controls.dart';
 import 'settings_screen.dart';
 
 /// Home dashboard: live driver status, active alert banner, last event and
@@ -95,6 +96,11 @@ class HomeScreen extends StatelessWidget {
             const SectionLabel('Recent'),
             _LastEventCard(event: live.lastEvent),
             _Navigation(role: role),
+            if (role == 'owner')
+              PowerControls(
+                online: live.device?.online ?? false,
+                driverInSeat: (live.device?.online ?? false) && (live.device?.driverPresent ?? false),
+              ),
           ],
         ),
       ),

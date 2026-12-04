@@ -687,3 +687,40 @@ test('owner deletes selected events or the whole log, with clip files; alerts in
   assert.equal(fs.existsSync(late), false);
   assert.deepEqual((await api('GET', '/api/events/storage', { token })).body, { events: 1, clips: 0, clipBytes: 0 });
 });
+
+test('owner turns the vehicle unit off or restarts it safely; nobody else can', async () => {
+  const power = require('../src/services/systemPower');
+  const done = [];
+  let allowed = true;
+  power.setRunner({ allowed: async () => allowed, exec: async (a) => { done.push(a); } });
+  try {
+    let r = await api('POST', '/api/system/power', { token: state.token, body: { action: 'format-disk' } });
+    assert.equal(r.status, 400);
+
+    r = await api('POST', '/api/system/power', { token: state.token, body: { action: 'poweroff' } });
+    assert.equal(r.status, 202);
+    assert.match(r.body.message, /unplug/);
+    await new Promise((res) => setTimeout(res, 1700)); // it acts just after replying
+    assert.deepEqual(done, ['poweroff']);
+
+    // Not set up on the Pi yet: a clear error, and nothing happens.
+    allowed = false;
+    r = await api('POST', '/api/system/power', { token: state.token, body: { action: 'reboot' } });
+    assert.equal(r.status, 503);
+    assert.match(r.body.error, /power-safety\.sh/);
+    allowed = true;
+
+    // A family member cannot.
+    const fam = await api('POST', '/api/auth/login', { body: { email: 'sis@x.com', password: 'password123' } });
+    if (fam.status === 200) {
+      r = await api('POST', '/api/system/power', { token: fam.body.accessToken, body: { action: 'poweroff' } });
+      assert.equal(r.status, 403);
+    }
+    r = await api('POST', '/api/system/power', { body: { action: 'poweroff' } });
+    assert.equal(r.status, 401);
+    await new Promise((res) => setTimeout(res, 1700));
+    assert.deepEqual(done, ['poweroff'], 'only the owner\'s request ran');
+  } finally {
+    power.setRunner(null);
+  }
+});
