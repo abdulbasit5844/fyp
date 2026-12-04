@@ -166,8 +166,8 @@ class _DevicesScreenState extends State<DevicesScreen> {
             const SectionLabel('Drivers'),
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-              child: Text("The unit checks the driver's face before monitoring. Enroll each driver while they sit "
-                  'in front of the camera.',
+              child: Text("The unit checks the driver's face before monitoring. Enroll each driver with the "
+                  "vehicle camera, this phone's camera or photos from the gallery.",
                   style: Theme.of(context).textTheme.bodySmall),
             ),
             if (_error != null)

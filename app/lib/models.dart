@@ -163,7 +163,9 @@ class EnrollmentUpdate {
         needed = (j['needed'] as num?)?.toInt() ?? 5,
         faceVisible = j['faceVisible'] ?? false,
         secondsLeft = (j['secondsLeft'] as num?)?.toInt(),
-        preview = j['preview'];
+        preview = j['preview'],
+        used = 0,
+        rejected = const [];
 
   EnrollmentUpdate.result(Map<String, dynamic> j)
       : driverId = j['driverId'],
@@ -176,13 +178,23 @@ class EnrollmentUpdate {
         needed = 0,
         faceVisible = false,
         secondsLeft = null,
-        preview = null;
+        preview = null,
+        used = (j['used'] as num?)?.toInt() ?? 0,
+        rejected = [
+          for (final r in (j['rejected'] as List?) ?? const [])
+            if (r is Map) ((r['index'] as num?)?.toInt() ?? 0, '${r['reason'] ?? ''}'),
+        ];
 
   final String driverId;
   final bool done, ok, faceVisible, capturing;
   final String? error, preview, photo;
   final int samples, needed;
   final int? secondsLeft;
+
+  /// Enrollment from phone photos: how many photos were used, and
+  /// (photo index, reason) for each one that was not.
+  final int used;
+  final List<(int, String)> rejected;
 }
 
 /// Mutable copy of SystemConfig for the settings screen.

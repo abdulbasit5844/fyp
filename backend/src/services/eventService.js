@@ -199,6 +199,13 @@ async function saveEnrollment(device, p) {
   console.log(`[enroll] ${driver.displayName}: ${p.ok ? 'face enrolled' : `failed (${p.error})`}`);
   ws.broadcast(device.owner, 'enrollment', {
     driverId: driver.id, ok: Boolean(p.ok), error: p.error, ...(p.ok && { photo: driver.photo }),
+    // Enrollment from phone photos: how many were used, and why others were not.
+    ...(p.source === 'photos' && {
+      source: 'photos',
+      used: Number(p.used) || 0,
+      rejected: (Array.isArray(p.rejected) ? p.rejected : []).slice(0, 5)
+        .map((r) => ({ index: Number(r?.index) || 0, reason: String(r?.reason || '').slice(0, 200) })),
+    }),
   });
   return driver;
 }

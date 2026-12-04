@@ -13,7 +13,7 @@ Broker: Mosquitto on the Pi, `127.0.0.1:1883`, localhost only. Every payload is 
 | `dms/{id}/event/escalate` | 1 | `{eventId, location?: {lat, lng, accuracyM, capturedAt}, ts}`: acknowledgment window expired |
 | `dms/{id}/event/resolve` | 1 | `{eventId, ts}`: condition cleared (warnings only) |
 | `dms/{id}/clip` | 1 | `{eventId, filePath, status: "available"\|"deleted", sizeBytes?, durationSec?, preEventSec?, postEventSec?, startedAt?}` |
-| `dms/{id}/enrollment` | 1 | Result: `{driverId, status: "done"\|"failed", ok, vector?, model?, photo? (base64 JPEG, 200 px), error?}`. During preview and capture, every 0.4 s: `{driverId, status: "progress", mode: "preview"\|"capture", samples, needed, faceVisible, secondsLeft, preview}` (`preview` = base64 JPEG, 320 px wide) |
+| `dms/{id}/enrollment` | 1 | Result: `{driverId, status: "done"\|"failed", ok, vector?, model?, photo? (base64 JPEG, 200 px), error?}` (from photos also `source`, `used`, `rejected`, see `cmd/enroll`). During preview and capture, every 0.4 s: `{driverId, status: "progress", mode: "preview"\|"capture", samples, needed, faceVisible, secondsLeft, preview}` (`preview` = base64 JPEG, 320 px wide) |
 
 `type` is one of `drowsiness`, `yawning`, `fatigue`, `inattention`, `looking_down`, `emotional_distress`,
 `unverified_driver`, `unauthorized_occupant`, `key_left_inside`. `yawning` and `fatigue` are always warnings.
@@ -33,6 +33,7 @@ driver is recognised later, the event is resolved and monitoring starts.
 | `dms/{id}/drivers` | 1, retained | `[{id, displayName, isAuthorized, embeddings: [{vector, model}]}]` |
 | `dms/{id}/cmd/ack` | 1 | `{eventId}`: acknowledged from the mobile app; the edge stops the alarm and cancels escalation |
 | `dms/{id}/cmd/detection` | 1, retained | `{enabled}`: Start/Stop detecting from the app. Stopped: no detection, recording or alerts (enrollment still works); open alerts are resolved |
+| `dms/{id}/cmd/enroll` | 1 | `{driverId, action: "photos", photos: [base64 JPEG/PNG/WebP, 1 to 5]}`: enrollment from photos taken with the phone or picked from its gallery. The unit finds the face in each photo (same detector, alignment, quality checks and SFace model as its camera), leaves out photos with no face, several faces, a turned or blurred face, or a different person, and answers on `dms/{id}/enrollment` with `{driverId, status: "done"\|"failed", ok, source: "photos", used, rejected: [{index, reason}], vector?, model?, photo?, error?}` |
 | `dms/{id}/cmd/enroll` | 1 | `{driverId, action: "preview"\|"capture"\|"cancel"}`: `preview` streams the camera view to the app (stops after 120 s without Capture), `capture` collects the face samples and photo (8 s), `cancel` stops. Progress and the result go to `dms/{id}/enrollment`. Enrolling while detecting makes the unit identify the driver again |
 | `dms/{id}/cmd/live` | 1 | `{enabled: true, quality: "480p"\|"720p"\|"1080p"}` / `{enabled: false}`: live view. The unit publishes H.264 over RTSP to MediaMTX on the Pi (`rtsp://<pi>:8554/{id}`; viewers need a ticket from `POST /api/devices/:id/live`). The app repeats `enabled: true` every 20 s; without it the stream stops after 45 s |
 

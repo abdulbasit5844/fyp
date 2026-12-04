@@ -8,6 +8,9 @@ function createApp() {
   const app = express();
   app.use(helmet());
   app.use(cors());
+  // Enrollment photos from the phone (up to 5, base64): the only larger request body.
+  // Signed-in users only, checked before a large body is read.
+  app.post(/^\/api\/drivers\/[^/]+\/enroll-photos$/, requireAuth, express.json({ limit: '40mb' }));
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (req, res) => res.json({ ok: true, time: new Date().toISOString() }));

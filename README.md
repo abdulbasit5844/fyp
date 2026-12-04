@@ -65,6 +65,12 @@ flutter run -d windows      # or -d linux on the Pi, or an Android device
 Sign in with the Pi's address: `http://raspberrypi.local:3000` (the default), or its IP, e.g. `http://10.204.129.249:3000`. First use: register → Devices & drivers →
 Pair a unit (`pi-vision-01`) → add a driver → Enroll face → add emergency contacts.
 
+**Enroll face** offers three sources: the **vehicle camera** (the driver sits facing the unit; most
+reliable, since it is the camera that will recognise them), **this phone's camera**, or the **photo
+gallery** (1 to 5 photos). Photos are sent to the unit, which reads the face with the same model as its
+camera and says which photos it could not use and why (no face, several faces, turned away, blurry, or a
+different person).
+
 ## AI models (all pretrained, nothing to train)
 
 `edge/scripts/download_models.py` fetches them; the deploy script runs it on the Pi.

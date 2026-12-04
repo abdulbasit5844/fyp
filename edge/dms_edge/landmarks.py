@@ -194,6 +194,19 @@ class _LiteRtMesh:
         far = math.hypot(cx - tx, cy - ty) > 0.5 * max(size, tsize)
         return roi if far or size > 1.5 * tsize else None
 
+    def count_faces(self, frame_bgr) -> int:
+        """Faces the detector sees that are at least a quarter the size of the
+        largest (small faces far in the background do not count)."""
+        h, w = frame_bgr.shape[:2]
+        if self.det_size != (w, h):
+            self.detector.setInputSize((w, h))
+            self.det_size = (w, h)
+        _, faces = self.detector.detect(enhance_if_dark(frame_bgr))
+        if faces is None or not len(faces):
+            return 0
+        areas = [float(f[2] * f[3]) for f in faces]
+        return sum(1 for a in areas if a >= 0.25 * max(areas))
+
     def detect(self, frame_bgr, ts_ms):
         frame_bgr = enhance_if_dark(frame_bgr)
         rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
@@ -262,6 +275,22 @@ class FaceLandmarks:
                 backend = "mediapipe"
         self.backend = backend
         self._impl = _LiteRtMesh(model_path, yunet) if backend == "litert" else _MediaPipeMesh(model_path, max_faces)
+
+    def detect_still(self, image_bgr: np.ndarray) -> tuple[Face | None, int]:
+        """One photo on its own (no tracking from earlier frames): the largest
+        face, and how many faces are in the photo. Use a separate instance from
+        the camera's, so the camera's tracking is not disturbed."""
+        impl = self._impl
+        if isinstance(impl, _LiteRtMesh):
+            impl.prev = None
+            count = impl.count_faces(image_bgr)
+            faces = self.detect(image_bgr, 0)
+            impl.prev = None
+        else:
+            self._still_ts = getattr(self, "_still_ts", 0) + 1000  # VIDEO mode: increasing timestamps
+            faces = self.detect(image_bgr, self._still_ts)
+            count = len(faces)
+        return (faces[0] if faces else None), max(count, len(faces))
 
     def detect(self, frame_bgr: np.ndarray, ts_ms: int) -> list[Face]:
         faces = self._impl.detect(frame_bgr, ts_ms)

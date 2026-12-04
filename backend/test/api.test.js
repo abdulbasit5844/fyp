@@ -354,6 +354,74 @@ test('face enrollment: request, live progress, result', async () => {
   }
 });
 
+test('face enrollment from phone camera or gallery photos', async () => {
+  const { token } = state;
+  const bridge = require('../src/realtime/mqttBridge');
+  const sentToUnit = [];
+  const realRequest = bridge.requestPhotoEnrollment;
+  bridge.requestPhotoEnrollment = (device, driver, photos) => sentToUnit.push({ deviceId: device.deviceId, driverId: driver.id, photos });
+  const broadcasts = [];
+  const realBroadcast = ws.broadcast;
+  ws.broadcast = (owner, type, data) => broadcasts.push({ type, data });
+  // Small real-looking images: the backend checks the first bytes, the unit reads the face.
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)]).toString('base64');
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(50)]).toString('base64');
+  try {
+    const driverId = (await api('POST', '/api/drivers', { token, body: { displayName: 'Sara' } })).body.id;
+    const url = `/api/drivers/${driverId}/enroll-photos`;
+
+    // Checked before anything reaches the unit.
+    for (const [body, why] of [
+      [{}, 'no photos'],
+      [{ photos: [] }, 'empty'],
+      [{ photos: Array(6).fill(jpeg) }, 'more than 5'],
+      [{ photos: ['%%%not-base64'] }, 'not base64'],
+      [{ photos: [Buffer.from('GIF89a-not-allowed').toString('base64')] }, 'not JPEG/PNG/WebP'],
+    ]) {
+      assert.equal((await api('POST', url, { token, body })).status, 400, why);
+    }
+    assert.equal(sentToUnit.length, 0);
+
+    // Accepted: the photos go to the unit as they are (a data: URL prefix is removed).
+    let r = await api('POST', url, { token, body: { photos: [`data:image/jpeg;base64,${jpeg}`, png] } });
+    assert.equal(r.status, 202);
+    assert.deepEqual(sentToUnit, [{ deviceId: 'pi-test', driverId, photos: [jpeg, png] }]);
+
+    // A large body (several phone photos) is allowed on this route only.
+    const big = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(1.5 * 1024 * 1024, 1)]).toString('base64');
+    r = await api('POST', url, { token, body: { photos: [big, big] } });
+    assert.equal(r.status, 202, 'about 4 MB of photos');
+    r = await api('POST', '/api/contacts', { token, body: { name: 'x'.repeat(2 * 1024 * 1024), phone: '+15550100000' } });
+    assert.equal(r.status, 413, 'other routes keep the 1 MB limit');
+
+    // Only the owner, and only while signed in.
+    assert.equal((await api('POST', url, { body: { photos: [jpeg] } })).status, 401);
+
+    // The unit's answer: stored like a camera enrollment, with what was used and why not.
+    await edge('pi-test', 'enrollment', {
+      driverId, status: 'done', ok: true, source: 'photos', model: 'sface', vector: Array(128).fill(0.2),
+      photo: 'facecrop', used: 1, rejected: [{ index: 1, reason: 'no face found' }],
+    });
+    const result = broadcasts.filter((m) => m.type === 'enrollment').at(-1).data;
+    assert.deepEqual(result, {
+      driverId, ok: true, error: undefined, photo: 'facecrop', source: 'photos', used: 1,
+      rejected: [{ index: 1, reason: 'no face found' }],
+    });
+    const sara = (await api('GET', '/api/drivers', { token })).body.find((d) => d.id === driverId);
+    assert.equal(sara.enrolled, true);
+    assert.equal(sara.photo, 'facecrop');
+
+    // Unit offline: refused at once instead of waiting for an answer that never comes.
+    await edge('pi-test', 'status', { online: false });
+    r = await api('POST', url, { token, body: { photos: [jpeg] } });
+    assert.equal(r.status, 409);
+    await edge('pi-test', 'status', { online: true, state: 'safe' });
+  } finally {
+    bridge.requestPhotoEnrollment = realRequest;
+    ws.broadcast = realBroadcast;
+  }
+});
+
 test('another owner cannot see or touch this data', async () => {
   const other = await api('POST', '/api/auth/register', { body: { name: 'Eve', email: 'eve@x.com', password: 'password123' } });
   const token = other.body.accessToken;

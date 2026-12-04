@@ -68,6 +68,12 @@ function requestEnrollment(device, driver, action = 'preview') {
   publish(`dms/${device.deviceId}/cmd/enroll`, { driverId: driver.id, action });
 }
 
+// Enrollment from photos taken with the phone or picked from its gallery (base64 JPEG/PNG/WebP).
+// The unit computes the face embedding itself, with the same model as its own camera.
+function requestPhotoEnrollment(device, driver, photos) {
+  publish(`dms/${device.deviceId}/cmd/enroll`, { driverId: driver.id, action: 'photos', photos });
+}
+
 const listUnpaired = () => [...unpaired].map(([deviceId, lastSeenAt]) => ({ deviceId, lastSeenAt }));
 
 // Routes an incoming message to the event service. Exported for tests.
@@ -130,5 +136,5 @@ async function close() {
 
 module.exports = {
   connect, close, handleMessage, publishConfig, publishDrivers, publishConfigForOwner,
-  publishDriversForOwner, publishDetection, clearRetained, sendAck, requestEnrollment, requestLive, listUnpaired,
+  publishDriversForOwner, publishDetection, clearRetained, sendAck, requestEnrollment, requestPhotoEnrollment, requestLive, listUnpaired,
 };

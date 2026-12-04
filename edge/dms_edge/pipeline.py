@@ -23,6 +23,7 @@ from .fusion import Fusion, Signals
 from .gps import GPS
 from .landmarks import FaceLandmarks
 from .mqtt_link import MqttLink
+from .photo_enroll import MAX_PHOTOS, enroll_from_photos
 from .recorder import ClipRecorder
 from .settings import DeviceSettings, MonitorConfig
 
@@ -126,6 +127,10 @@ class Pipeline:
         self.driver_present = False  # a face in view within the last NO_DRIVER_AFTER seconds
         # Enrollment request in progress
         self.enroll: dict | None = None
+        # Enrollment from phone / gallery photos runs on its own thread, one request at a time.
+        self._photo_lock = threading.Lock()
+        self._photo_landmarks: FaceLandmarks | None = None
+        self._identity_reset_pending = False  # set by that thread, done by the camera loop
         # Open events per condition, to resolve warnings when they clear
         self.open_events: dict[str, tuple[str, str]] = {}  # condition → (eventId, severity)
         self.state = "safe"
@@ -194,6 +199,15 @@ class Pipeline:
         """preview: stream the camera view to the app; capture: take the photo and
         samples now; cancel: stop."""
         action, driver_id = payload.get("action", "preview"), payload.get("driverId")
+        if action == "photos":
+            # Photos from the phone's camera or gallery. Face detection takes a moment per
+            # photo: never on the MQTT thread (it would stall messages) or the camera loop.
+            photos = payload.get("photos")
+            photos = photos[:MAX_PHOTOS] if isinstance(photos, list) else []
+            threading.Thread(target=self._enroll_photos, args=(driver_id, photos),
+                             name="photo-enroll", daemon=True).start()
+            log.info("enrollment from %d photo(s) for driver %s", len(photos), driver_id)
+            return
         # Runs on the MQTT thread; the main loop reads self.enroll, so both sides take the lock.
         with self.lock:
             if action == "cancel":
@@ -269,18 +283,42 @@ class Pipeline:
     def _embedding(self, frame, face):
         """Face embedding, only from frames good enough to identify someone:
         large enough, roughly frontal and not blurred. Bad frames return None."""
+        return self._embedding_or_reason(frame, face)[0]
+
+    def _embedding_or_reason(self, frame, face):
+        """(embedding, None), or (None, why the face cannot be used)."""
         if face.bbox[2] < MIN_ID_FACE_PX:
-            return None
+            return None, "face too small: use a closer photo"
         h, w = frame.shape[:2]
         pose = head_pose.estimate(face.points, w, h)
         if pose is None or abs(pose[0]) > MAX_ID_YAW or abs(pose[1]) > MAX_ID_PITCH:
-            return None
+            return None, "face turned away: use a photo looking at the camera"
         aligned = align_112(frame, face.five_points())
         if aligned is None:
-            return None
+            return None, "face could not be lined up"
         if cv2.Laplacian(cv2.cvtColor(aligned, cv2.COLOR_BGR2GRAY), cv2.CV_64F).var() < MIN_SHARPNESS:
-            return None
-        return self.embedder.embed(aligned)
+            return None, "too blurry"
+        return self.embedder.embed(aligned), None
+
+    def _enroll_photos(self, driver_id, photos):
+        """Enrollment from the phone's photos: same detector, alignment, quality
+        checks and model as the Pi camera. Publishes the result like a camera enrollment."""
+        try:
+            with self._photo_lock:
+                if self._photo_landmarks is None:
+                    # Its own detector: the camera's keeps tracking the driver undisturbed.
+                    self._photo_landmarks = FaceLandmarks(self.s.models_dir / "face_landmarker.task", max_faces=2)
+                result = enroll_from_photos(photos, self._photo_landmarks.detect_still,
+                                            self._embedding_or_reason, face_photo, self.s.verify_threshold)
+        except Exception as exc:  # noqa: BLE001 - always answer the app
+            log.exception("photo enrollment failed")
+            result = {"ok": False, "used": 0, "rejected": [], "error": f"The unit could not process the photos ({exc})."}
+        ok = result.pop("ok")
+        if ok:
+            result["model"] = MODEL_NAME
+        self._finish_enrollment({"driverId": driver_id}, ok=ok, source="photos", **result)
+        if ok and self.detecting:
+            self._identity_reset_pending = True  # decided again against the new profile, on the camera loop
 
     def _handle_enrollment(self, e, frame, face):
         """e: this frame's snapshot of self.enroll (the MQTT thread may replace it meanwhile)."""
@@ -533,6 +571,12 @@ class Pipeline:
                 frame_no += 1
                 with self.lock:
                     enroll = self.enroll
+                if self._identity_reset_pending:
+                    self._identity_reset_pending = False
+                    if self.detecting:
+                        self._reset_identity()
+                        self._reset_driver_model()
+                        self._publish_status(now, force=True)
                 if not self.detecting and not enroll:  # stopped from the app: idle
                     self._publish_status(now)
                     continue

@@ -31,6 +31,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Take photos of a driver's face to register them with the vehicle unit.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose photos of a driver's face to register them with the vehicle unit.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Driver Safety connects to your vehicle unit (Raspberry Pi) on your Wi-Fi to show live status, alerts, event clips and the live camera.</string>
 	<key>UIApplicationSceneManifest</key>

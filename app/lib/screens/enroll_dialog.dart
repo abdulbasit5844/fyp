@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api/api_client.dart';
@@ -8,17 +9,64 @@ import '../models.dart';
 import '../state/live_state.dart';
 import '../theme.dart';
 import '../photo_cache.dart';
+import 'photo_enroll_dialog.dart';
 
-/// Shows the vehicle unit's camera, warns when nobody is in view, and lets the
-/// owner capture the driver's photo and face samples. Returns true when the
+/// Where the driver's face comes from.
+enum EnrollSource { vehicleCamera, phoneCamera, gallery }
+
+/// Asks where to take the driver's face from (the vehicle unit's camera, this
+/// phone's camera or its photo gallery), then enrolls it. Returns true when the
 /// face was enrolled.
 Future<bool> showEnrollDialog(BuildContext context, ApiClient api, LiveState live, DriverProfile driver) async {
+  final source = await _chooseSource(context, driver);
+  if (source == null || !context.mounted) return false;
   final ok = await showDialog<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _EnrollDialog(api: api, live: live, driver: driver),
+    builder: (_) => source == EnrollSource.vehicleCamera
+        ? _EnrollDialog(api: api, live: live, driver: driver)
+        : PhotoEnrollDialog(api: api, live: live, driver: driver, source: source),
   );
   return ok ?? false;
+}
+
+Future<EnrollSource?> _chooseSource(BuildContext context, DriverProfile driver) {
+  final canUseCamera = ImagePicker().supportsImageSource(ImageSource.camera);
+  return showModalBottomSheet<EnrollSource>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true, // as tall as the three choices need, scrolling on small screens
+    builder: (c) => SafeArea(
+      child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
+          child: Text("Enroll ${driver.displayName}'s face", style: Theme.of(c).textTheme.titleLarge),
+        ),
+        ListTile(
+          leading: const Icon(Icons.videocam_outlined),
+          title: const Text('Vehicle camera'),
+          subtitle: const Text("The driver sits in the seat facing the unit's camera. Most reliable: it is the "
+              'camera that will recognise them.'),
+          onTap: () => Navigator.pop(c, EnrollSource.vehicleCamera),
+        ),
+        if (canUseCamera)
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: const Text("This phone's camera"),
+            subtitle: const Text("Take 1 to 5 photos of the driver's face."),
+            onTap: () => Navigator.pop(c, EnrollSource.phoneCamera),
+          ),
+        ListTile(
+          leading: const Icon(Icons.photo_library_outlined),
+          title: const Text('Photo gallery'),
+          subtitle: const Text("Choose 1 to 5 photos of the driver's face."),
+          onTap: () => Navigator.pop(c, EnrollSource.gallery),
+        ),
+        const SizedBox(height: 8),
+      ])),
+    ),
+  );
 }
 
 class _EnrollDialog extends StatefulWidget {
