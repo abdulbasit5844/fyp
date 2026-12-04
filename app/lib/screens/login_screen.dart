@@ -112,7 +112,8 @@ class _LoginScreenState extends State<LoginScreen> {
                           autofocus: true,
                           decoration: const InputDecoration(
                             labelText: 'Vehicle unit address',
-                            helperText: 'http://raspberrypi.local:3000, or the unit\'s IP, e.g. http://10.204.129.249:3000',
+                            helperText: 'Away from the unit\'s Wi-Fi: its Tailscale address, e.g. http://100.123.108.74:3000',
+                            helperMaxLines: 2,
                             prefixIcon: Icon(Icons.router_outlined),
                           ),
                           keyboardType: TextInputType.url,

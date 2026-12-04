@@ -1,4 +1,7 @@
 const fs = require('fs');
+const dns = require('dns');
+const http = require('http');
+const https = require('https');
 const config = require('../config');
 const { User, EmergencyContact, AlertLog, SystemConfig } = require('../models');
 const whatsapp = require('./whatsappService');
@@ -45,6 +48,76 @@ async function sendPush(tokens, { title, body, data }) {
     ? { ok: true, id: res.responses.find((r) => r.success)?.messageId }
     : { ok: false, error: res.responses[0]?.error?.message || 'All sends failed' };
 }
+
+// Phone notification through ntfy: a POST to the household's private topic; the
+// ntfy app on the phone rings, even with the screen off.
+let phoneSender = null;
+async function sendPhone(topic, { title, body, priority = 4, tags, click, actions }) {
+  if (phoneSender) return phoneSender(topic, { title, body, priority, tags, click, actions });
+  if (!config.ntfy.enabled) return { ok: false, error: 'Phone notifications not configured' };
+  if (!topic) return { ok: false, error: 'Phone notifications not configured: no topic' };
+  const res = await postToAnyAddress(config.ntfy.url, { topic, title, message: body, priority, tags, click, actions });
+  if (res.error) return { ok: false, error: `Could not reach ${config.ntfy.url}: ${res.error}` };
+  return res.status < 300 ? { ok: true, id: res.json.id } : { ok: false, error: res.json.error || `ntfy HTTP ${res.status}` };
+}
+
+// ntfy.sh answers on several addresses and some networks cannot reach one of
+// them (connection reset). Try each address in turn and put one that failed
+// last for an hour, instead of failing whenever DNS hands out the bad one.
+const badAddresses = new Map(); // address -> time it failed
+const BAD_FOR_MS = 60 * 60 * 1000;
+
+async function postToAnyAddress(url, payload) {
+  const u = new URL(url);
+  let addrs;
+  try {
+    addrs = await dns.promises.lookup(u.hostname, { all: true });
+  } catch (e) {
+    return { error: e.code || e.message };
+  }
+  const now = Date.now();
+  const isBad = (a) => now - (badAddresses.get(a.address) || -Infinity) < BAD_FOR_MS;
+  addrs.sort((a, b) => (isBad(a) - isBad(b)) || (a.family - b.family)); // good, then IPv4, first
+  let lastError;
+  for (const a of addrs.slice(0, 4)) {
+    const r = await postOnce(u, payload, a);
+    if (!r.error) return r;
+    lastError = r.error;
+    badAddresses.set(a.address, Date.now());
+  }
+  return { error: lastError };
+}
+
+function postOnce(u, payload, addr) {
+  const data = Buffer.from(JSON.stringify(payload));
+  const lib = u.protocol === 'http:' ? http : https;
+  return new Promise((resolve) => {
+    const req = lib.request(u, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Content-Length': data.length },
+      // Connect to this address; TLS still checks the certificate for the real host name.
+      lookup: (host, opts, cb) => (opts?.all ? cb(null, [addr]) : cb(null, addr.address, addr.family)),
+      timeout: 10000,
+    }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => {
+        let json = {};
+        try { json = JSON.parse(text); } catch { /* not JSON */ }
+        resolve({ status: res.statusCode, json });
+      });
+      res.on('error', (e) => resolve({ error: e.code || e.message }));
+    });
+    req.on('timeout', () => req.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })));
+    req.on('error', (e) => resolve({ error: `${e.code || e.message} (${addr.address})` }));
+    req.end(data);
+  });
+}
+// Tests replace the sender so nothing leaves the machine.
+function setPhoneSender(fn) { phoneSender = fn; }
+
+const fcmConfigured = () => Boolean(config.firebaseServiceAccount);
 
 async function sendSms(to, body) {
   const { accountSid, authToken, from } = config.twilio;
@@ -145,6 +218,10 @@ async function sendPayload(p, delayedSince) {
       const u = await User.findById(p.userId).select('+fcmTokens');
       if (!u) return { ok: false, error: 'Recipient no longer exists' };
       return sendPush(u.fcmTokens || [], { title: p.title, body: note ? `${note} ${p.body}` : p.body, data: p.data });
+    }
+    case 'phone': { // the topic is looked up again: it may have been changed since
+      const cfg = await SystemConfig.findOne({ owner: p.owner });
+      return sendPhone(cfg?.phoneTopic, { ...p, body: note ? `${note} ${p.body}` : p.body });
     }
     case 'sms': return sendSms(p.to, note ? `${note} ${p.body}` : p.body);
     case 'email': return sendEmail(p.to, note ? {
@@ -274,19 +351,32 @@ const LABELS = {
 async function notifyOwnerAlert(event) {
   const cfg = await SystemConfig.findOne({ owner: event.owner });
   if (cfg && !cfg.notifications.push) return [];
+  const critical = event.severity === 'critical';
+  const phone = deliver(
+    new AlertLog({ event: event._id, owner: event.owner, alertType: 'alert', channel: 'phone', recipientUser: event.owner }),
+    {
+      kind: 'phone',
+      owner: event.owner,
+      title: `${critical ? 'CRITICAL' : 'Warning'}: ${LABELS[event.eventType]}`,
+      body: 'Open the Driver Monitor app to acknowledge.',
+      priority: critical ? 5 : 4,
+      tags: [critical ? 'rotating_light' : 'warning'],
+    },
+  );
+  if (!fcmConfigured()) return Promise.all([phone]);
   const users = await User.find({
     $or: [{ _id: event.owner }, { owner: event.owner, role: 'family' }],
     isActive: true,
   }).select('+fcmTokens');
 
-  return Promise.all(users.map((u) => deliver(
+  return Promise.all([phone, ...users.map((u) => deliver(
     new AlertLog({ event: event._id, owner: event.owner, alertType: 'alert', channel: 'push', recipientUser: u._id }),
     () => sendPush(u.fcmTokens, {
       title: `${event.severity === 'critical' ? 'CRITICAL' : 'Warning'}: ${LABELS[event.eventType]}`,
       body: 'Tap to acknowledge.',
       data: { kind: 'alert', eventId: event.id, severity: event.severity },
     })
-  )));
+  ))]);
 }
 
 // FR6.3 – every emergency contact gets the live location, by push if they use
@@ -336,8 +426,23 @@ async function notifyEscalation(event, ownerName) {
     return [byEmail, byWhatsApp, pushOrSms(c, base)].filter(Boolean);
   });
 
-  // The owner's own phones also show the escalation.
-  const owner = await User.findById(event.owner).select('+fcmTokens');
+  // The owner's and family's phones also show the escalation, unless switched off in Settings.
+  if (cfg?.notifications?.escalationPush !== false) {
+    const loc = locationOf(event);
+    jobs.push(deliver(
+      new AlertLog({ event: event._id, owner: event.owner, alertType: 'escalation', channel: 'phone', recipientUser: event.owner }),
+      {
+        kind: 'phone',
+        owner: event.owner,
+        title: `EMERGENCY: ${ownerName} is not responding`,
+        body: `${LABELS[event.eventType]} (${event.severity}). Emergency contacts are being alerted. ${locationText(loc)}`,
+        priority: 5,
+        tags: ['rotating_light', 'sos'],
+        ...(loc && { click: loc.url, actions: [{ action: 'view', label: 'Open map', url: loc.url }] }),
+      },
+    ));
+  }
+  const owner = fcmConfigured() && await User.findById(event.owner).select('+fcmTokens');
   if (owner) {
     jobs.push(deliver(
       new AlertLog({ event: event._id, owner: event.owner, alertType: 'escalation', channel: 'push', recipientUser: owner._id }),
@@ -365,19 +470,34 @@ async function notifyUnknownDriver(event, photo, device) {
   const log = new AlertLog({
     event: event._id, owner: event.owner, alertType: 'escalation', channel: 'whatsapp', recipientUser: event.owner,
   });
+  // The phones get it too, unless escalation notifications are switched off.
+  const phoneUnknownDriver = async () => (cfg?.notifications?.escalationPush === false ? null : deliver(
+    new AlertLog({ event: event._id, owner: event.owner, alertType: 'escalation', channel: 'phone', recipientUser: event.owner }),
+    {
+      kind: 'phone',
+      owner: event.owner,
+      title: 'Unknown driver',
+      body: `Someone the system does not recognise is in the driver's seat of ${device?.name || 'your vehicle'} (${time}). Open the app to see the live camera.`,
+      priority: 5,
+      tags: ['bust_in_silhouette', 'warning'],
+    },
+  ));
   let error = null;
   if (cfg?.notifications?.whatsapp === false) error = 'WhatsApp alerts are switched off in Settings';
   else if (!to) error = 'No WhatsApp number: set yours in Settings → WhatsApp alerts';
   if (error) {
     Object.assign(log, { deliveryStatus: 'failed', error });
-    return [await log.save()];
+    return (await Promise.all([log.save(), phoneUnknownDriver()])).filter(Boolean);
   }
-  return [await deliver(log, photo
-    ? { kind: 'whatsappImage', to, image: photo, caption }
-    : { kind: 'whatsappText', to, text: caption })];
+  return Promise.all([
+    deliver(log, photo
+      ? { kind: 'whatsappImage', to, image: photo, caption }
+      : { kind: 'whatsappText', to, text: caption }),
+    phoneUnknownDriver(),
+  ]).then((logs) => logs.filter(Boolean));
 }
 
 module.exports = {
   locationOf, notifyOwnerAlert, notifyEscalation, notifyUnknownDriver, sendPush, sendSms, sendEmail, setMailTransport,
-  retryPending, startRetryWorker, stopRetryWorker, setQuickRetryMs,
+  retryPending, startRetryWorker, stopRetryWorker, setQuickRetryMs, sendPhone, setPhoneSender,
 };

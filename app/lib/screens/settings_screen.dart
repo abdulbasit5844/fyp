@@ -6,6 +6,7 @@ import '../models.dart';
 import '../state/auth_state.dart';
 import '../widgets.dart';
 import 'contacts_screen.dart';
+import 'phone_notifications_screen.dart';
 import 'whatsapp_screen.dart';
 
 /// Monitoring settings (FR7.3). Saved values reach the vehicle unit over MQTT
@@ -184,9 +185,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         onChanged: (v) => _set(() => s.sound = v),
                       ),
                       SwitchListTile(
-                        title: const Text('Push notifications'),
+                        title: const Text('Alert notifications'),
+                        subtitle: const Text('Every drowsiness or distraction alert on your phone'),
                         value: s.push,
                         onChanged: (v) => _set(() => s.push = v),
+                      ),
+                      SwitchListTile(
+                        title: const Text('Escalation notifications'),
+                        subtitle: const Text('When the driver does not respond and emergency contacts are alerted'),
+                        value: s.escalationPush,
+                        onChanged: (v) => _set(() => s.escalationPush = v),
                       ),
                       SwitchListTile(
                         title: const Text('SMS fallback'),
@@ -212,6 +220,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ]),
                     const SectionLabel('More'),
                     Group(children: [
+                      NavRow(
+                        icon: Icons.notifications_active_outlined,
+                        title: 'Phone notifications',
+                        subtitle: 'Get alerts with the screen off (ntfy app)',
+                        onTap: () => Navigator.of(context)
+                            .push(MaterialPageRoute(builder: (_) => const PhoneNotificationsScreen())),
+                      ),
                       NavRow(
                         icon: Icons.chat_outlined,
                         title: 'WhatsApp account',

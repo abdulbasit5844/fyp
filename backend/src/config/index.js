@@ -26,6 +26,12 @@ const config = {
     enabled: process.env.WHATSAPP !== 'off' && env !== 'test',
     authDir: process.env.WHATSAPP_AUTH_DIR || require('path').join(__dirname, '..', '..', 'whatsapp-auth'),
   },
+  // Phone notifications through the free ntfy app (works on a free Apple
+  // account, rings with the screen off). Each owner gets a private random topic.
+  ntfy: {
+    url: (process.env.NTFY_URL || 'https://ntfy.sh').replace(/\/+$/, ''),
+    enabled: process.env.NTFY !== 'off' && env !== 'test',
+  },
   // Gmail by default; EMAIL_PASS is a Google app password, not the account password.
   email: {
     user: process.env.EMAIL_USER,

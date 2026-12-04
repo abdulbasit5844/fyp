@@ -224,11 +224,12 @@ class MonitorSettings {
         push = j['notifications']?['push'] ?? true,
         sound = j['notifications']?['sound'] ?? true,
         smsFallback = j['notifications']?['smsFallback'] ?? false,
-        whatsapp = j['notifications']?['whatsapp'] ?? true;
+        whatsapp = j['notifications']?['whatsapp'] ?? true,
+        escalationPush = j['notifications']?['escalationPush'] ?? true;
 
   double earThreshold, earSustainSec, headPoseThresholdDeg, headPitchThresholdDeg, headPoseSustainSec;
   double emotionSustainSec, ackWindowSec, alertSensitivity;
-  bool videoRecordingEnabled, push, sound, smsFallback, whatsapp;
+  bool videoRecordingEnabled, push, sound, smsFallback, whatsapp, escalationPush;
 
   Map<String, dynamic> toJson() => {
         'earThreshold': double.parse(earThreshold.toStringAsFixed(2)),
@@ -240,7 +241,13 @@ class MonitorSettings {
         'ackWindowSec': ackWindowSec.roundToDouble(),
         'alertSensitivity': alertSensitivity.round(),
         'videoRecordingEnabled': videoRecordingEnabled,
-        'notifications': {'push': push, 'sound': sound, 'smsFallback': smsFallback, 'whatsapp': whatsapp},
+        'notifications': {
+          'push': push,
+          'sound': sound,
+          'smsFallback': smsFallback,
+          'whatsapp': whatsapp,
+          'escalationPush': escalationPush,
+        },
       };
 }
 

@@ -380,6 +380,58 @@ test('no internet on the unit: escalation messages wait and go out when it is ba
   }
 });
 
+test('phone notifications (ntfy): alerts and escalations ring the phone; escalations can be switched off', async () => {
+  const { token } = state;
+  const rang = [];
+  notify.setPhoneSender(async (topic, msg) => { rang.push({ topic, ...msg }); return { ok: true, id: `n${rang.length}` }; });
+  try {
+    let r = await api('GET', '/api/config', { token });
+    const topic = r.body.phoneTopic;
+    assert.match(topic, /^dms-[A-Za-z0-9_-]{20}$/, 'a private random topic');
+    assert.equal(r.body.phoneServer, 'https://ntfy.sh');
+    assert.equal(r.body.notifications.escalationPush, true, 'on by default');
+
+    // A test notification from Settings.
+    r = await api('POST', '/api/config/phone-test', { token });
+    assert.equal(r.status, 200);
+    assert.equal(rang.pop().topic, topic);
+
+    // A critical alert rings at top priority; its escalation too, with the map link.
+    await edge('pi-test', 'event', { eventId: 'ph1', type: 'drowsiness', severity: 'critical', detectedAt: new Date().toISOString() });
+    await new Promise((res) => setTimeout(res, 100));
+    assert.equal(rang.length, 1);
+    assert.equal(rang[0].topic, topic);
+    assert.equal(rang[0].priority, 5);
+    assert.match(rang[0].title, /CRITICAL: Drowsiness detected/);
+    await edge('pi-test', 'event/escalate', { eventId: 'ph1', location: { lat: 33.6844, lng: 73.0479 } });
+    await new Promise((res) => setTimeout(res, 300));
+    const esc = rang.find((m) => /EMERGENCY/.test(m.title));
+    assert.ok(esc, 'the escalation rang the phone');
+    assert.equal(esc.priority, 5);
+    assert.equal(esc.click, 'https://maps.google.com/?q=33.684400,73.047900');
+    r = await api('GET', '/api/events?limit=1', { token });
+    r = await api('GET', `/api/events/${r.body.items[0].id}`, { token });
+    assert.equal(r.body.notifications.find((n) => n.alertType === 'escalation' && n.channel === 'phone').deliveryStatus, 'sent');
+
+    // Switched off: the next escalation does not ring the phone (the alert itself still does).
+    r = await api('PATCH', '/api/config', { token, body: { notifications: { escalationPush: false } } });
+    assert.equal(r.body.notifications.escalationPush, false);
+    assert.equal(r.body.notifications.push, true, 'other switches unchanged');
+    rang.length = 0;
+    await edge('pi-test', 'event', { eventId: 'ph2', type: 'inattention', severity: 'critical', detectedAt: new Date().toISOString() });
+    await edge('pi-test', 'event/escalate', { eventId: 'ph2' });
+    await new Promise((res) => setTimeout(res, 300));
+    assert.deepEqual(rang.map((m) => m.title), ['CRITICAL: Driver not watching the road']);
+    await api('PATCH', '/api/config', { token, body: { notifications: { escalationPush: true } } });
+
+    // A new topic replaces the old one; family members cannot change it.
+    r = await api('POST', '/api/config/phone-topic', { token });
+    assert.notEqual(r.body.phoneTopic, topic);
+  } finally {
+    notify.setPhoneSender(null);
+  }
+});
+
 test('face enrollment: request, live progress, result', async () => {
   const { token } = state;
   const sent = [];
@@ -502,7 +554,7 @@ test('family members see owner data but cannot change settings', async () => {
   assert.equal(r.status, 201);
   r = await api('POST', '/api/auth/login', { body: { email: 'sis@x.com', password: 'password123' } });
   const token = r.body.accessToken;
-  assert.equal((await api('GET', '/api/events', { token })).body.total, 8); // incl. the unknown-driver and no-internet events
+  assert.equal((await api('GET', '/api/events', { token })).body.total, 10); // incl. the unknown-driver, no-internet and phone events
   assert.equal((await api('PATCH', '/api/config', { token, body: { earThreshold: 0.2 } })).status, 403);
 });
 

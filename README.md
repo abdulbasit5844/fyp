@@ -104,6 +104,16 @@ the pipeline prefers it automatically.
 
 Without these, escalations are still logged and shown in the app; delivery is recorded as failed with the reason.
 
+**Phone notifications (screen off).** Alerts and escalations ring the owner's and family's phones through the
+free [ntfy](https://ntfy.sh) app, which works without a paid Apple developer account. Each owner gets a private
+random topic (Settings → Phone notifications in the app shows it, with setup steps and a test button). Settings →
+Notifications switches alert and escalation notifications on or off. `NTFY_URL` points at a self-hosted ntfy
+server instead of ntfy.sh; `NTFY=off` disables it. Firebase push is still used if `FIREBASE_SERVICE_ACCOUNT` is set.
+
+**Phone on another network (Tailscale).** The Pi runs Tailscale (`tailscaled`, enabled at boot) as `dms-pi`.
+With the Tailscale app connected on the phone, the app reaches the Pi at `http://<pi's Tailscale IP>:3000`
+from any network. Disable key expiry for `dms-pi` in the Tailscale admin console so it never needs signing in again.
+
 **No internet on the Pi.** Detection, alerts, clips and the event log all work offline (the app talks to the Pi
 directly). An escalation message (WhatsApp, email, SMS, push) that cannot go out because the Pi has no internet is
 kept as *pending* — the app shows "waiting for internet" — and the Pi sends it again every 30 s, marked as

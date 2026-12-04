@@ -41,7 +41,7 @@ void main() {
     expect(j['earThreshold'], 0.23);
     expect(j['alertSensitivity'], 4);
     // WhatsApp alerts default to on when the server has not stored the flag yet.
-    expect(j['notifications'], {'push': true, 'sound': false, 'smsFallback': true, 'whatsapp': true});
+    expect(j['notifications'], {'push': true, 'sound': false, 'smsFallback': true, 'whatsapp': true, 'escalationPush': true});
   });
 
   test('Device identity and the driver name from live updates', () {
