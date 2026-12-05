@@ -20,6 +20,8 @@ const { User } = require('../src/models');
 const notify = require('../src/services/notificationService');
 const ws = require('../src/realtime/wsHub');
 const whatsapp = require('../src/services/whatsappService');
+const config = require('../src/config');
+const networkLocation = require('../src/services/networkLocation');
 
 let mongo; let server; let base;
 
@@ -240,6 +242,38 @@ test('edge flow: pair, status, event, ack, escalation, clip', async () => {
   assert.deepEqual(waSent.map((m) => m.phone), [dad.phone]);
   assert.match(waSent[0].text, /EMERGENCY ALERT/);
   assert.match(waSent[0].text, /Location: https:\/\/maps\.google\.com\/\?q=33\.684400,73\.047900/, 'Maps link in the WhatsApp message');
+  whatsapp.setTestSender(null);
+
+  // No GPS fix: the escalation falls back to the Wi-Fi estimate, labelled as approximate.
+  config.geolocation.enabled = true;
+  networkLocation.setLast({ lat: 33.7, lng: 73.05, accuracyM: 42, source: 'wifi', capturedAt: new Date() });
+  const waNoGps = [];
+  whatsapp.setTestSender(async (phone, text) => { waNoGps.push(text); return { ok: true, id: 'wa-2' }; });
+  await edge('pi-test', 'event', { eventId: 'w1', type: 'drowsiness', severity: 'critical', detectedAt: new Date().toISOString() });
+  await edge('pi-test', 'event/escalate', { eventId: 'w1', location: null });
+  await new Promise((res) => setTimeout(res, 300));
+  r = await api('GET', '/api/events?limit=20', { token });
+  const w1 = r.body.items.find((e) => e.status === 'escalated' && e.location?.source === 'wifi');
+  assert.ok(w1, 'escalation stored with the Wi-Fi location');
+  assert.deepEqual(w1.location.coordinates, [73.05, 33.7]);
+  assert.match(waNoGps[0], /Approximate location \(from nearby Wi-Fi, ±42 m\): https:\/\/maps\.google\.com\/\?q=33\.700000,73\.050000/);
+  // Only an IP-based area is known: still a link, with a clear warning.
+  networkLocation.setLast({ lat: 33.6, lng: 73.0, accuracyM: 10000, source: 'ip', area: 'Islamabad', capturedAt: new Date() });
+  await edge('pi-test', 'event', { eventId: 'w2', type: 'drowsiness', severity: 'critical', detectedAt: new Date().toISOString() });
+  await edge('pi-test', 'event/escalate', { eventId: 'w2' });
+  await new Promise((res) => setTimeout(res, 300));
+  assert.match(waNoGps[1], /Approximate area only \(Islamabad\), from the internet connection; may be several km off: https:\/\/maps\.google\.com\/\?q=33\.600000,73\.000000/);
+  // Nothing known at all.
+  networkLocation.setLast(null);
+  await edge('pi-test', 'event', { eventId: 'w3', type: 'drowsiness', severity: 'critical', detectedAt: new Date().toISOString() });
+  networkLocation.setScanner(async () => '');
+  const realFetch = global.fetch;
+  global.fetch = async () => { throw new Error('offline'); };
+  await edge('pi-test', 'event/escalate', { eventId: 'w3' });
+  await new Promise((res) => setTimeout(res, 300));
+  global.fetch = realFetch;
+  assert.match(waNoGps[2], /Location: not available/);
+  config.geolocation.enabled = false;
   whatsapp.setTestSender(null);
 
   // The driver recovers: an open critical alert clears to resolved, but a
@@ -554,7 +588,7 @@ test('family members see owner data but cannot change settings', async () => {
   assert.equal(r.status, 201);
   r = await api('POST', '/api/auth/login', { body: { email: 'sis@x.com', password: 'password123' } });
   const token = r.body.accessToken;
-  assert.equal((await api('GET', '/api/events', { token })).body.total, 10); // incl. the unknown-driver, no-internet and phone events
+  assert.equal((await api('GET', '/api/events', { token })).body.total, 13); // incl. the unknown-driver, no-internet, phone and no-GPS events
   assert.equal((await api('PATCH', '/api/config', { token, body: { earThreshold: 0.2 } })).status, 403);
 });
 

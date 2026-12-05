@@ -2,6 +2,7 @@ const { SafetyEvent, Device, DriverProfile, VideoClip, User } = require('../mode
 const ws = require('../realtime/wsHub');
 const clipStore = require('./clipStore');
 const notify = require('./notificationService');
+const networkLocation = require('./networkLocation');
 const pick = require('../utils/pick');
 
 // Late-bound to avoid a require cycle with the MQTT bridge.
@@ -14,6 +15,8 @@ const toPoint = (loc) =>
       coordinates: [loc.lng, loc.lat],
       accuracyM: loc.accuracyM,
       capturedAt: loc.capturedAt ? new Date(loc.capturedAt) : new Date(),
+      source: ['gps', 'wifi', 'ip'].includes(loc.source) ? loc.source : 'gps', // the edge only sends GPS fixes
+      ...(loc.area && { area: loc.area }),
     }
     : undefined;
 
@@ -64,7 +67,8 @@ async function ingestEvent(device, p) {
     description: p.description,
     signals: p.signals,
     ...(typeof p.photo === 'string' && p.photo && { photo: p.photo }),
-    location: toPoint(p.location),
+    // No GPS fix: the last Wi-Fi / IP estimate, if there is a recent one (never waits).
+    location: toPoint(p.location) || toPoint(networkLocation.cached()),
     detectedAt: p.detectedAt ? new Date(p.detectedAt) : new Date(),
     status: 'active',
   });
@@ -119,7 +123,8 @@ async function escalate(device, p) {
   const event = await SafetyEvent.findOne({ edgeEventId: p.eventId, device: device._id });
   if (!event) return null;
 
-  const location = toPoint(p.location) || event.location;
+  // GPS first; otherwise a current Wi-Fi / IP estimate, so contacts still get a map link.
+  const location = toPoint(p.location) || toPoint(await networkLocation.current()) || event.location;
   const updated = await transition(event._id, 'active', { status: 'escalated', escalatedAt: new Date(), location });
   if (!updated) {
     console.log(`[events] escalation for ${p.eventId} ignored: already ${event.status}`);

@@ -14,6 +14,7 @@ const wsHub = require('./realtime/wsHub');
 const bridge = require('./realtime/mqttBridge');
 const whatsapp = require('./services/whatsappService');
 const notify = require('./services/notificationService');
+const networkLocation = require('./services/networkLocation');
 
 async function main() {
   await connectDB();
@@ -28,6 +29,7 @@ async function main() {
   bridge.connect();
   whatsapp.init();
   notify.startRetryWorker(); // escalation messages that waited for the internet
+  networkLocation.start(); // Wi-Fi / IP location while there is no GPS module
 
   server.listen(config.port, () => {
     console.log(`[server] ${useTls ? 'https' : 'http'}://0.0.0.0:${config.port} (${config.env})`);
@@ -37,6 +39,7 @@ async function main() {
     console.log('[server] shutting down');
     server.close();
     notify.stopRetryWorker();
+    networkLocation.stop();
     await bridge.close();
     await mongoose.disconnect();
     process.exit(0);

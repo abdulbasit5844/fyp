@@ -153,9 +153,18 @@ function locationOf(event) {
   const c = event.location?.coordinates;
   if (!Array.isArray(c) || c.length !== 2 || !c.every(Number.isFinite)) return null;
   const [lng, lat] = c;
-  return { lat, lng, url: `https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`, accuracyM: event.location.accuracyM };
+  const { accuracyM, source = 'gps', area, capturedAt } = event.location;
+  return { lat, lng, url: `https://maps.google.com/?q=${lat.toFixed(6)},${lng.toFixed(6)}`, accuracyM, source, area, capturedAt };
 }
-const locationText = (loc) => (loc ? `Location: ${loc.url}` : 'Location: not available (no GPS fix)');
+
+// How sure the position is, in words, so a contact knows how far to trust it.
+function locationLabel(loc) {
+  const m = Number.isFinite(loc.accuracyM) ? `±${loc.accuracyM >= 1000 ? `${Math.round(loc.accuracyM / 1000)} km` : `${Math.round(loc.accuracyM)} m`}` : '';
+  if (loc.source === 'wifi') return `Approximate location (from nearby Wi-Fi${m ? `, ${m}` : ''})`;
+  if (loc.source === 'ip') return `Approximate area only${loc.area ? ` (${loc.area})` : ''}, from the internet connection; may be several km off`;
+  return 'Location';
+}
+const locationText = (loc) => (loc ? `${locationLabel(loc)}: ${loc.url}` : 'Location: not available');
 
 const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
@@ -174,7 +183,7 @@ function escalationEmail(event, ownerName) {
     ['Driver', ownerName],
     ['Alert', `${event.severity.toUpperCase()}: ${label}`],
     ['Time', time],
-  ].concat(loc ? [] : [['Location', 'Not available (no GPS fix)']]).map(([k, v], i) => `<tr${i % 2 ? '' : ' style="background:#f6f6f6"'}><td style="padding:10px;border:1px solid #ddd;font-weight:bold">${k}</td>`
+  ].concat(loc ? (loc.source === 'gps' ? [] : [['Location', locationLabel(loc)]]) : [['Location', 'Not available']]).map(([k, v], i) => `<tr${i % 2 ? '' : ' style="background:#f6f6f6"'}><td style="padding:10px;border:1px solid #ddd;font-weight:bold">${k}</td>`
     + `<td style="padding:10px;border:1px solid #ddd">${escapeHtml(v)}</td></tr>`).join('');
   return {
     subject: `EMERGENCY: ${ownerName} is not responding`,
@@ -184,7 +193,7 @@ function escalationEmail(event, ownerName) {
     <p>The Driver Monitoring System raised an alert and the driver did not acknowledge it. Please check on them now.</p>
     <table style="width:100%;border-collapse:collapse;margin:16px 0">${rows}</table>
     ${loc ? `<p style="text-align:center;margin:20px 0"><a href="${escapeHtml(loc.url)}" style="background:#c00;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:bold">Open location in Google Maps</a></p>
-    <p style="color:#555;font-size:13px;text-align:center">Location: ${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}${loc.accuracyM ? ` (±${Math.round(loc.accuracyM)} m)` : ''}<br>${escapeHtml(loc.url)}</p>` : ''}
+    <p style="color:#555;font-size:13px;text-align:center">${escapeHtml(locationLabel(loc))}: ${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}${loc.source === 'gps' && loc.accuracyM ? ` (±${Math.round(loc.accuracyM)} m)` : ''}<br>${escapeHtml(loc.url)}</p>` : ''}
     <p style="color:#888;font-size:12px">Sent automatically by the Driver Monitoring System. Do not reply.</p>
   </div>
 </div>`,

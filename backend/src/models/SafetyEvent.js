@@ -15,6 +15,10 @@ const pointSchema = new mongoose.Schema(
     },
     accuracyM: Number,
     capturedAt: Date,
+    // gps: the unit's GPS; wifi: estimated from nearby Wi-Fi networks;
+    // ip: only the area of the internet connection.
+    source: { type: String, enum: ['gps', 'wifi', 'ip'] },
+    area: String, // e.g. "Islamabad, Islamabad" for an IP-based fix
   },
   { _id: false }
 );

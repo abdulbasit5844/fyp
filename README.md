@@ -120,6 +120,16 @@ unplugging it. Run `bash ~/dms/deploy/power-safety.sh` once on the Pi: it allows
 boot files. apt makes it writable during installs automatically; run `boot-rw` before editing `config.txt` or using
 `raspi-config`, and `boot-ro` afterwards. `--undo` reverts both.
 
+**Location without a GPS module.** When the GPS has no fix (or is not fitted), the backend estimates the
+location every 2 minutes: it lists the Wi-Fi networks around the Pi (`nmcli`, no root needed) and asks
+[BeaconDB](https://beacondb.net) (free, no key) where they are, or Google's Geolocation API when
+`GOOGLE_GEOLOCATION_API_KEY` is set in `backend/.env` (much better coverage; needs a Google Cloud project with
+billing on). Phone hotspots and `_nomap` networks are skipped. With fewer than two known networks it falls back to
+the area of the internet connection's IP address (ipinfo.io, then ip-api.com), which can be several km off, often
+the city. Escalation messages say which it is ("Approximate location (from nearby Wi-Fi, ±40 m)" or "Approximate
+area only … may be several km off") and always carry the Google Maps link. A fix is used for up to 30 minutes, so
+a message resent after the internet returns still shows where the vehicle was. `GEOLOCATION=off` turns it off.
+
 **No internet on the Pi.** Detection, alerts, clips and the event log all work offline (the app talks to the Pi
 directly). An escalation message (WhatsApp, email, SMS, push) that cannot go out because the Pi has no internet is
 kept as *pending* — the app shows "waiting for internet" — and the Pi sends it again every 30 s, marked as

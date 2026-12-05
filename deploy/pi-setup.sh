@@ -147,6 +147,14 @@ usermod -aG video,gpio,dialout,systemd-journal "$APP_USER" || true   # camera, b
 # Lets the backend and edge run as user services that start at boot
 # and can be restarted on redeploy without sudo.
 loginctl enable-linger "$APP_USER"
+# Location without GPS: let the backend ask NetworkManager for a fresh Wi-Fi
+# scan (only that; joining or changing networks still needs a password).
+mkdir -p /etc/polkit-1/rules.d
+cat >/etc/polkit-1/rules.d/50-dms-wifi-scan.rules <<RULES
+polkit.addRule(function (action, subject) {
+  if (action.id == "org.freedesktop.NetworkManager.wifi.scan" && subject.user == "$APP_USER") return polkit.Result.YES;
+});
+RULES
 
 echo "==> done"
 LD_LIBRARY_PATH=/opt/mongodb/lib /opt/mongodb/bin/mongod --version | head -1

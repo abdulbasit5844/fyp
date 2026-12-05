@@ -32,6 +32,12 @@ const config = {
     url: (process.env.NTFY_URL || 'https://ntfy.sh').replace(/\/+$/, ''),
     enabled: process.env.NTFY !== 'off' && env !== 'test',
   },
+  // Approximate location from nearby Wi-Fi networks / the IP address when there
+  // is no GPS fix. Google's API is used when a key is set, else the free BeaconDB.
+  geolocation: {
+    enabled: process.env.GEOLOCATION !== 'off' && env !== 'test',
+    googleKey: process.env.GOOGLE_GEOLOCATION_API_KEY,
+  },
   // Gmail by default; EMAIL_PASS is a Google app password, not the account password.
   email: {
     user: process.env.EMAIL_USER,
