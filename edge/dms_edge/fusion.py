@@ -11,9 +11,14 @@ Rules (durations are scaled by the alert-sensitivity factor):
                       headPitchThresholdDeg, |roll| > 30°, or face missing,
                       for headPoseSustainSec                            → warning
                       … for twice that time                             → critical
-  looking_down        pitch down > headPitchThresholdDeg (phone, lap)
+  looking_down        "Distracted by phone": pitch down > headPitchThresholdDeg,
+                      or half that with the eyes looking down too,
+                      or the face dropping out of view while going down,
                       for headPoseSustainSec                            → warning
                       … for 1.5x that time (more dangerous than a turn) → critical
+                      While looking down the lowered eyelids read as closed eyes;
+                      they only count as drowsiness if the eyes were already
+                      closed before the head went down (a nod).
   emotional_distress  angry/fear dominant for emotionSustainSec          → warning (soft alert)
   combined            two or more warning-level conditions at once      → critical
                       (yawning is advisory and does not count; fatigue counts, so it
@@ -42,6 +47,16 @@ BACKGROUND = ADVISORY | {"fatigue"}  # states over minutes: never upgraded to cr
 ROLL_LIMIT_DEG = 30.0  # head tilted towards a shoulder
 LOOK_DOWN_CRITICAL = 1.5  # x headPoseSustainSec
 MIRROR_GLANCE_SEC = 1.0
+# Phone use: the eyes do much of the looking down, so a smaller head drop counts
+# when the eyeLookDown blendshapes (relative to the driver's own) say so.
+GAZE_DOWN = 0.35
+GAZE_PITCH_SHARE = 0.5  # x headPitchThresholdDeg
+LEVEL_PITCH_SHARE = 0.4  # below this share the head counts as level (eyes judged normally)
+# The face vanishing while the head was going down (phone low in the lap, seen
+# from a camera at eye level) is still looking down, for up to this long.
+LOST_DOWN_PITCH_SHARE = 0.6
+LOST_DOWN_WITHIN = 0.6
+LOST_DOWN_MAX_SEC = 15.0
 # (min |yaw|, max |yaw|, min pitch, max pitch) relative to the driver's neutral pose;
 # positive pitch = looking down. Symmetric, so it works for left- and right-hand drive.
 MIRROR_ZONES = (
@@ -67,6 +82,7 @@ class Signals:
     # None, the fixed EAR threshold from the settings is used instead.
     eyes_closed: bool | None = None
     mouth_open: float | None = None  # jawOpen blendshape (or mouth aspect ratio)
+    gaze_down: float | None = None  # eyeLookDown, relative to the driver's normal (0 … 1)
 
 
 @dataclass
@@ -96,6 +112,9 @@ class Fusion:
         self.reasons: dict[str, str] = {}
         self.mirror_since: float | None = None
         self.nod_episode = False
+        self.level_closed = False  # eyes closed the last time the head was level
+        self.last_face: tuple[float, float] | None = None  # (time, pitch) of the last face frame
+        self.lost_down_since: float | None = None  # face lost while the head was going down
 
     @property
     def metrics(self) -> dict:
@@ -106,11 +125,17 @@ class Fusion:
         c, k = self.cfg, self.cfg.sensitivity_factor
         out, self.reasons = {}, {}
 
+        down, lost_down = self._looking_down(s, now)
+
         # --- eyes, mouth and fatigue (Module 3) ---
         if s.eyes_closed is not None:
             closed = s.face and s.eyes_closed
         else:
             closed = s.face and s.ear is not None and s.ear < c.earThreshold
+        if s.face and not down and (s.pitch or 0.0) < LEVEL_PITCH_SHARE * c.headPitchThresholdDeg:
+            self.level_closed = closed
+        if down and not self.level_closed:
+            closed = False  # eyelids lowered to look at a phone, not shut
         fat = self.fatigue
         closed = fat.update(now, s.face, closed, s.mouth_open, s.pitch)
         timer = self.timers["drowsiness"]
@@ -136,10 +161,9 @@ class Fusion:
             self.reasons["fatigue"] = reason
 
         # --- head pose and attention (Module 5) ---
-        turned = down = False
+        turned = False
         if s.face and s.yaw is not None:
             pitch = s.pitch or 0.0
-            down = pitch > c.headPitchThresholdDeg
             if abs(s.yaw) > c.headPoseThresholdDeg:
                 turned, why = True, f"Head turned away (yaw {s.yaw:.0f}°)"
             elif -pitch > c.headPitchThresholdDeg:
@@ -157,7 +181,7 @@ class Fusion:
         else:
             self.mirror_since = None
 
-        away = (not s.face) or (turned and not down)
+        away = (not s.face and not lost_down) or (turned and not down)
         held = self.timers["inattention"].update(away, now)
         need = c.headPoseSustainSec * k
         if held >= 2 * need:
@@ -177,6 +201,34 @@ class Fusion:
         if held >= c.emotionSustainSec * k:
             out["emotional_distress"] = ("warning", held)
         return out
+
+    def _looking_down(self, s: Signals, now: float) -> tuple[bool, bool]:
+        """(looking down, of which: face lost while going down)."""
+        c = self.cfg
+        limit = c.headPitchThresholdDeg
+        if s.face:
+            self.lost_down_since = None
+            if s.yaw is None:
+                return False, False
+            pitch = s.pitch or 0.0
+            self.last_face = (now, pitch)
+            gaze = s.gaze_down
+            if pitch > limit:
+                self.reasons["looking_down"] = f"Distracted by phone: looking down (pitch {pitch:.0f}°)"
+                return True, False
+            if gaze is not None and gaze >= GAZE_DOWN and pitch > GAZE_PITCH_SHARE * limit:
+                self.reasons["looking_down"] = f"Distracted by phone: head and eyes down (pitch {pitch:.0f}°)"
+                return True, False
+            return False, False
+        # No face: was the head on its way down when it disappeared?
+        if self.lost_down_since is None and self.last_face is not None:
+            t, pitch = self.last_face
+            if now - t <= LOST_DOWN_WITHIN and pitch > LOST_DOWN_PITCH_SHARE * limit:
+                self.lost_down_since = t
+        if self.lost_down_since is not None and now - self.lost_down_since <= LOST_DOWN_MAX_SEC:
+            self.reasons["looking_down"] = "Distracted by phone: head down, face out of view"
+            return True, True
+        return False, False
 
     def update(self, s: Signals, now: float) -> FusionResult:
         levels = self._levels(s, now)
@@ -221,6 +273,7 @@ class Fusion:
         self.active.clear()
         self.hold_off.clear()
         self.mirror_since, self.nod_episode = None, False
+        self.level_closed, self.last_face, self.lost_down_since = False, None, None
 
     def _describe(self, cond: str, s: Signals) -> str:
         if cond in self.reasons:
@@ -232,5 +285,5 @@ class Fusion:
         if cond == "inattention":
             return "Driver's face not visible" if not s.face else "Not watching the road"
         if cond == "looking_down":
-            return f"Looking down (pitch {s.pitch:.0f}°): phone or lap" if s.pitch is not None else "Looking down"
+            return "Distracted by phone: looking down"
         return f"Driver appears {s.emotion or 'distressed'}"

@@ -8,6 +8,18 @@ const config = require('../config');
 // so the Pi reconnects on its own after a restart.
 
 const LINK_WINDOW_MS = 3 * 60 * 1000; // how long to keep offering QR codes
+
+// The Signal library under Baileys prints whole encryption sessions, private
+// keys included, with console.info/warn ("Closing session: SessionEntry {…}").
+// Keep those out of the system log.
+const SIGNAL_NOISE = /^(Closing|Opening|Removing old closed|Migrating) session|^Session already (open|closed)/;
+for (const level of ['info', 'warn', 'log']) {
+  const original = console[level].bind(console);
+  console[level] = (...args) => {
+    if (typeof args[0] === 'string' && SIGNAL_NOISE.test(args[0])) return;
+    original(...args);
+  };
+}
 const silent = {
   level: 'silent', trace() {}, debug() {}, info() {}, warn() {}, error() {}, fatal() {},
   child() { return silent; },
@@ -51,6 +63,7 @@ async function connect() {
     s.ev.on('creds.update', saveCreds);
     s.ev.on('connection.update', async (u) => {
       if (u.qr) {
+        if (state.status !== 'qr') console.log('[whatsapp] QR code ready to scan');
         state.status = 'qr';
         state.qr = await QRCode.toDataURL(u.qr, { margin: 1, width: 320 });
       }
@@ -61,6 +74,8 @@ async function connect() {
       if (u.connection === 'close') {
         if (sock === s) sock = null;
         const code = u.lastDisconnect?.error?.output?.statusCode;
+        console.log(`[whatsapp] connection closed (${code ?? '-'}: ${u.lastDisconnect?.error?.message || 'no reason'})`
+          + ` registered=${Boolean(auth.creds.registered)}`);
         if (code === DisconnectReason.loggedOut) {
           clearSession();
           Object.assign(state, { status: 'disconnected', qr: null, phone: null, error: 'Unlinked from the phone' });

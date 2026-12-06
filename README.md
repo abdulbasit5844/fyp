@@ -110,9 +110,13 @@ random topic (Settings → Phone notifications in the app shows it, with setup s
 Notifications switches alert and escalation notifications on or off. `NTFY_URL` points at a self-hosted ntfy
 server instead of ntfy.sh; `NTFY=off` disables it. Firebase push is still used if `FIREBASE_SERVICE_ACCOUNT` is set.
 
-**Phone on another network (Tailscale).** The Pi runs Tailscale (`tailscaled`, enabled at boot) as `dms-pi`.
-With the Tailscale app connected on the phone, the app reaches the Pi at `http://<pi's Tailscale IP>:3000`
-from any network. Disable key expiry for `dms-pi` in the Tailscale admin console so it never needs signing in again.
+**Phone and unit on the same Wi-Fi.** The app talks to the Pi directly, so the phone must be on the same network
+as the unit (e.g. the hotspot the Pi uses). The default address is `http://raspberrypi.local:3000`; the Pi's IP
+also works. Alerts and escalations still reach phones anywhere through ntfy, WhatsApp and email.
+
+**Camera placement.** See [docs/camera-placement.png](docs/camera-placement.png): low on the dashboard or steering
+column, straight in front of the driver, 15–25 cm below the eyes and 50–80 cm away, aimed up at the face. From
+there a phone glance tips the face towards the camera, so "Distracted by phone" is detected reliably.
 
 **Power cuts.** Turn the unit off from the app (home page → Vehicle unit → Turn off / Restart, owner only) before
 unplugging it. Run `bash ~/dms/deploy/power-safety.sh` once on the Pi: it allows the backend to run only

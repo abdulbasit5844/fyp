@@ -17,6 +17,30 @@ import 'theme.dart';
 
 final navigatorKey = GlobalKey<NavigatorState>();
 
+/// Alert pop-ups appear only over the home screen. This observer tells the
+/// root when another screen (settings, events, live view …) closes, so alerts
+/// that arrived meanwhile are shown once the user is back home.
+class HomeRouteWatcher extends NavigatorObserver {
+  final onHome = <void Function()>[];
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute?.isFirst == true) {
+      for (final f in List.of(onHome)) {
+        f();
+      }
+    }
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) => didPop(route, previousRoute);
+}
+
+final homeRouteWatcher = HomeRouteWatcher();
+
+/// True when nothing is open on top of the home screen.
+bool get onHomeScreen => !(navigatorKey.currentState?.canPop() ?? false);
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
@@ -44,6 +68,7 @@ class DmsApp extends StatelessWidget {
     return MaterialApp(
       title: 'Driver Safety',
       navigatorKey: navigatorKey,
+      navigatorObservers: [homeRouteWatcher],
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
@@ -71,6 +96,7 @@ class _RootState extends State<_Root> {
   @override
   void initState() {
     super.initState();
+    homeRouteWatcher.onHome.add(_showNext);
     final live = context.read<LiveState>();
     _alerts = live.newAlerts.listen((event) {
       // The open popup follows its own event (escalation, back to safe) by itself.
@@ -85,7 +111,8 @@ class _RootState extends State<_Root> {
   Future<void> _showNext() async {
     if (_showing != null) return;
     final live = context.read<LiveState>();
-    while (_queue.isNotEmpty && mounted) {
+    // Another screen is open: keep the alerts until the user is back home.
+    while (_queue.isNotEmpty && mounted && onHomeScreen) {
       final event = _queue.removeAt(0);
       // Skip alerts that cleared while they waited (the driver recovered or acknowledged).
       final stillRelevant = live.activeAlerts.any((a) => a.id == event.id) ||
@@ -104,6 +131,7 @@ class _RootState extends State<_Root> {
 
   @override
   void dispose() {
+    homeRouteWatcher.onHome.remove(_showNext);
     _alerts?.cancel();
     super.dispose();
   }

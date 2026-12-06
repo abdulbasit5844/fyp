@@ -141,7 +141,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                       _SliderTile(
                         title: 'Head tilt limit (up / down)',
-                        help: 'Looking down past this (e.g. at a phone) raises its own alert.',
+                        help: 'Looking down past this (e.g. at a phone) raises the Distracted by phone alert.',
                         value: s.headPitchThresholdDeg.clamp(20, 45).toDouble(), min: 20, max: 45, divisions: 5,
                         label: '${s.headPitchThresholdDeg.round()}°',
                         onChanged: (v) => _set(() => s.headPitchThresholdDeg = v),

@@ -13,6 +13,9 @@ import numpy as np
 
 CALIBRATION_SAMPLES = 40  # face frames (~4 s at 10 fps)
 MAX_NEUTRAL_DEG = 25.0  # a "neutral" pose beyond this is a mounting problem, not normal
+# Up/down allows more: a camera low on the dashboard (the recommended mount,
+# docs/camera-placement.png) sees the face from 15-25° below.
+MAX_NEUTRAL_PITCH_DEG = 35.0
 CLOSURE_MARGIN = 0.35  # eyeBlink score above the driver's open-eye level that means closed
 EAR_CLOSED_RATIO = 0.72  # EAR below this fraction of the open-eye EAR means closed (fallback)
 
@@ -45,16 +48,19 @@ class DriverBaseline:
         self.yaw: list[float] = []
         self.pitch: list[float] = []
         self.roll: list[float] = []
+        self.gaze: list[float] = []
         self.ear_open = self.closure_open = None
-        self.yaw0 = self.pitch0 = self.roll0 = 0.0
+        self.yaw0 = self.pitch0 = self.roll0 = self.gaze0 = 0.0
 
     @property
     def ready(self) -> bool:
         return self.ear_open is not None
 
-    def add(self, ear, closure, yaw, pitch, roll=None):
+    def add(self, ear, closure, yaw, pitch, roll=None, gaze=None):
         if self.ready or ear is None or yaw is None:
             return
+        if gaze is not None:
+            self.gaze.append(gaze)
         self.ear.append(ear)
         self.yaw.append(yaw)
         self.pitch.append(pitch)
@@ -67,9 +73,12 @@ class DriverBaseline:
             self.ear_open = float(np.percentile(self.ear, 75))
             self.closure_open = float(np.percentile(self.closure, 25)) if self.closure else None
             self.yaw0 = float(np.clip(np.median(self.yaw), -MAX_NEUTRAL_DEG, MAX_NEUTRAL_DEG))
-            self.pitch0 = float(np.clip(np.median(self.pitch), -MAX_NEUTRAL_DEG, MAX_NEUTRAL_DEG))
+            self.pitch0 = float(np.clip(np.median(self.pitch), -MAX_NEUTRAL_PITCH_DEG, MAX_NEUTRAL_PITCH_DEG))
             if self.roll:
                 self.roll0 = float(np.clip(np.median(self.roll), -MAX_NEUTRAL_DEG, MAX_NEUTRAL_DEG))
+            if self.gaze:
+                # Eyes on the road; a camera below the eyes makes this a little above zero.
+                self.gaze0 = float(np.clip(np.median(self.gaze), 0.0, 0.4))
 
     def eyes_closed(self, ear, closure, ear_threshold: float) -> bool | None:
         """ear_threshold is the user's EAR setting (default 0.25); higher = more
@@ -83,6 +92,10 @@ class DriverBaseline:
             return None
         limit = self.ear_open * EAR_CLOSED_RATIO * sensitivity if self.ready else ear_threshold
         return ear < limit
+
+    def relative_gaze(self, gaze):
+        """How much further down the eyes look than when watching the road (0 … 1)."""
+        return None if gaze is None else max(0.0, gaze - self.gaze0)
 
     def relative_pose(self, yaw, pitch, roll=None):
         if yaw is None:

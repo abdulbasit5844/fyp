@@ -87,7 +87,7 @@ const eventTitles = {
   'yawning': 'Yawning',
   'fatigue': 'Signs of fatigue',
   'inattention': 'Eyes off the road',
-  'looking_down': 'Looking down (phone?)',
+  'looking_down': 'Distracted by phone',
   'emotional_distress': 'Driver distressed',
   'unverified_driver': 'Unknown person detected',
   'unauthorized_occupant': 'Unknown occupant',

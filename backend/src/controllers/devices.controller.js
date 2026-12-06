@@ -89,6 +89,14 @@ const LIVE_QUALITIES = {
 // Pi) at the chosen quality. The returned URL carries a short-lived ticket as
 // the RTSP password; MediaMTX checks it with /api/stream/auth. The app repeats
 // this call as a keep-alive while watching.
+// The address the phone reached this server on, as an IP: the app may use the
+// Pi's mDNS name (raspberrypi.local), which the video player on iOS cannot resolve.
+function rtspHost(req) {
+  const ip = String(req.socket?.localAddress || '').replace(/^::ffff:/, '');
+  if (!ip || ip === '::1' || ip === '127.0.0.1') return req.hostname;
+  return ip.includes(':') ? `[${ip}]` : ip;
+}
+
 async function setLive(req, res) {
   if (typeof req.body?.enabled !== 'boolean') throw ApiError.badRequest('enabled must be true or false');
   const quality = req.body.quality ?? '480p';
@@ -104,7 +112,7 @@ async function setLive(req, res) {
   const ticket = tickets.issue(req.ownerId, device.deviceId);
   res.json({
     enabled: true,
-    url: `rtsp://live:${ticket}@${req.hostname}:${config.rtspPort}/${encodeURIComponent(device.deviceId)}`,
+    url: `rtsp://live:${ticket}@${rtspHost(req)}:${config.rtspPort}/${encodeURIComponent(device.deviceId)}`,
     quality,
     ...LIVE_QUALITIES[quality],
     qualities: Object.entries(LIVE_QUALITIES).map(([name, q]) => ({ name, ...q })),

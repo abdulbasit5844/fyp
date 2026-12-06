@@ -285,3 +285,63 @@ def test_calibration_learns_neutral_roll():
         b.add(0.3, None, 0.0, 0.0, 12.0)  # camera mounted slightly rotated
     assert b.relative_pose(0.0, 0.0, 12.0) == (0.0, 0.0, 0.0)
     assert b.relative_pose(0.0, 0.0, 45.0)[2] == pytest.approx(33.0)
+
+
+# --- distracted by phone (looking down) ---
+
+def test_phone_glance_with_lowered_lids_is_phone_use_not_drowsiness():
+    # Looking down at a phone: the lids drop with the head and read as "closed".
+    f = Fusion(MonitorConfig())
+    _, _, _, t = drive(f, lambda t: sig(), 1.0)
+    raised, _, r, _ = drive(f, lambda t: sig(closed=True, pitch=30), 3.5, t)
+    assert types(raised) == [("looking_down", "warning"), ("looking_down", "critical")]
+    assert "phone" in raised[0].description
+    assert "drowsiness" not in r.levels and "fatigue" not in r.levels
+
+
+def test_eyes_shut_before_the_head_drops_is_still_drowsiness():
+    f = Fusion(MonitorConfig())
+    _, _, _, t = drive(f, lambda t: sig(closed=True), 0.5)  # eyes close with the head level
+    raised, _, _, _ = drive(f, lambda t: sig(closed=True, pitch=30), 2.0, t)
+    assert ("drowsiness", "critical") in types(raised)
+
+
+def test_eyes_down_with_a_small_head_drop_is_phone_use():
+    s = lambda t: Signals(True, 0.3, 0.0, 12.0, 0.0, eyes_closed=False, mouth_open=0.05, gaze_down=0.5)
+    raised, _, _, _ = drive(Fusion(MonitorConfig()), s, 2.2)
+    assert types(raised) == [("looking_down", "warning")]
+    assert "eyes down" in raised[0].description
+
+
+def test_eyes_down_alone_is_not_phone_use():
+    # Glancing down with the eyes only (speedometer), head level.
+    s = lambda t: Signals(True, 0.3, 0.0, 4.0, 0.0, eyes_closed=False, mouth_open=0.05, gaze_down=0.6)
+    raised, _, _, _ = drive(Fusion(MonitorConfig()), s, 5)
+    assert raised == []
+
+
+def test_face_lost_while_looking_down_stays_phone_use():
+    f = Fusion(MonitorConfig())
+    _, _, _, t = drive(f, lambda t: sig(), 1.0)
+    t0 = t
+    _, _, _, t = drive(f, lambda t: sig(pitch=min(18.0, 40 * (t - t0))), 0.5, t)  # going down …
+    raised, _, r, _ = drive(f, lambda t: Signals(face=False), 3.5, t)  # … and out of view
+    assert types(raised) == [("looking_down", "warning"), ("looking_down", "critical")]
+    assert "out of view" in raised[0].description
+    assert "inattention" not in r.levels
+
+
+def test_face_lost_while_looking_ahead_is_inattention():
+    f = Fusion(MonitorConfig())
+    _, _, _, t = drive(f, lambda t: sig(), 1.0)
+    raised, _, _, _ = drive(f, lambda t: Signals(face=False), 2.2, t)
+    assert types(raised) == [("inattention", "warning")]
+
+
+def test_calibration_learns_neutral_gaze_and_low_camera_pitch():
+    b = DriverBaseline(samples=10)
+    for _ in range(10):
+        b.add(0.3, None, 0.0, -22.0, 0.0, 0.15)  # camera low on the dashboard
+    assert b.pitch0 == pytest.approx(-22.0)
+    assert b.relative_gaze(0.55) == pytest.approx(0.4)
+    assert b.relative_gaze(0.05) == 0.0

@@ -45,6 +45,7 @@ BLEND_NAMES = [
 ]
 BLINK_LEFT, BLINK_RIGHT = BLEND_NAMES.index("eyeBlinkLeft"), BLEND_NAMES.index("eyeBlinkRight")
 JAW_OPEN = BLEND_NAMES.index("jawOpen")
+LOOK_DOWN_LEFT, LOOK_DOWN_RIGHT = BLEND_NAMES.index("eyeLookDownLeft"), BLEND_NAMES.index("eyeLookDownRight")
 
 # The 146 mesh points the blendshape model reads (MediaPipe face_blendshapes_graph).
 BLEND_INPUT = [
@@ -78,6 +79,13 @@ class Face:
         if self.blend is None:
             return None
         return float((self.blend[BLINK_LEFT] + self.blend[BLINK_RIGHT]) / 2)
+
+    @property
+    def gaze_down(self) -> float | None:
+        """0 = eyes looking ahead … 1 = looking right down (mean of both eyeLookDown scores)."""
+        if self.blend is None:
+            return None
+        return float((self.blend[LOOK_DOWN_LEFT] + self.blend[LOOK_DOWN_RIGHT]) / 2)
 
     @property
     def jaw_open(self) -> float | None:

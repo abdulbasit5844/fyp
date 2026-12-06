@@ -1,6 +1,6 @@
-// IPv4 first: Tailscale gives the Pi a private IPv6 address, so without this
-// Node tries a service's IPv6 address first and times out on networks with no
-// IPv6 internet (ntfy, WhatsApp and email all failed with "fetch failed").
+// IPv4 first: with a private IPv6 address on the Pi, Node tries a service's
+// IPv6 address first and times out on networks with no IPv6 internet (ntfy,
+// WhatsApp and email all failed with "fetch failed").
 require('dns').setDefaultResultOrder('ipv4first');
 
 const fs = require('fs');

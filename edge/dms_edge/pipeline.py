@@ -34,6 +34,10 @@ UNKNOWN_AFTER = 6  # clear looks in a row that match no authorized driver → un
 UNSURE_SCORE = 0.30  # just under the match threshold: not a match, but not clearly a stranger either
 VERIFY_GAP = 3.0  # face out of view this long while verifying → start counting afresh
 REVERIFY_AFTER = 30.0  # face absent this long → possible driver change
+# While monitoring, the verified driver is checked again this often, so a car
+# handed to someone else mid-drive is noticed (one face embedding per check).
+RECHECK_EVERY = 10.0
+RECHECK_GIVE_UP = 20.0  # no usable face for a decision this long: try again later
 NO_DRIVER_AFTER = 2.0  # no face for this long → the app shows "No driver in the camera"
 LIVE_KEEPALIVE = 45.0  # seconds without a request from the app before the stream stops
 ENROLL_SAMPLES = 5
@@ -139,7 +143,7 @@ class Pipeline:
         self.emotion_avg: np.ndarray | None = None
         # Per-driver calibration and per-signal smoothing (see calibration.py)
         self.baseline = DriverBaseline()
-        self.smooth = {k: Median3() for k in ("ear", "closure", "mouth", "yaw", "pitch", "roll")}
+        self.smooth = {k: Median3() for k in ("ear", "closure", "mouth", "yaw", "pitch", "roll", "gaze")}
         self.timing = {"frames": 0, "infer": 0.0, "t0": time.monotonic()}
 
     # --- MQTT handlers ---
@@ -381,6 +385,8 @@ class Pipeline:
         self.identity = "verifying" if self.verify_enabled else "none"
         self.unknown_event, self.last_non_match = None, None
         self.unverified_since, self.last_verify_at = None, 0.0
+        self.recheck: dict | None = None  # running re-check of the verified driver
+        self.next_recheck_at = 0.0
         self.match_streak: tuple[str | None, int] = (None, 0)
         self.non_matches = 0
 
@@ -437,7 +443,64 @@ class Pipeline:
             self.unknown_event = None
         self.verified, self.driver, self.identity = True, {"id": m.driver_id, "name": m.name}, "verified"
         self.unverified_since, self.non_matches = None, 0
+        self.recheck, self.next_recheck_at = None, now + RECHECK_EVERY
         log.info("driver verified: %s (score %.2f)", m.name, m.score)
+
+    def _recheck_driver(self, frame, face, now):
+        """Is the verified driver still the one in the seat? Runs every RECHECK_EVERY
+        seconds. One good match settles it; a doubt is followed up on the next frames.
+        Clear non-matches (UNKNOWN_AFTER in a row) mean someone else took over: the
+        unknown-person alert goes to the owner at once, with the photo, and
+        monitoring pauses as it does for any unrecognised driver. Another authorized
+        driver is simply switched to."""
+        enrolled = [d for d in self.drivers if d.get("embeddings")]
+        if not enrolled or not self.driver:
+            return
+        r = self.recheck
+        if r is None:
+            if now < self.next_recheck_at:
+                return
+            r = self.recheck = {"since": now, "non_matches": 0, "other": (None, 0), "last": None}
+        vec = self._embedding(frame, face)
+        if vec is None:  # bad angle or blur: wait for a usable frame
+            if now - r["since"] > RECHECK_GIVE_UP:
+                self.recheck, self.next_recheck_at = None, now + RECHECK_EVERY
+            return
+        m = best_match(vec, enrolled, self.s.verify_threshold)
+        if m.driver_id == self.driver["id"] and m.authorized:
+            self.recheck, self.next_recheck_at = None, now + RECHECK_EVERY  # still the same driver
+            return
+        if m.driver_id and m.authorized:  # another authorized driver: switch after 3 looks
+            last, n = r["other"]
+            r["other"] = (m.driver_id, n + 1 if m.driver_id == last else 1)
+            if r["other"][1] >= 3:
+                log.info("driver changed: %s -> %s", self.driver["name"], m.name)
+                self.fusion.reset()
+                self._reset_driver_model()
+                self._verified_as(m, now)
+                self._publish_status(now, force=True)
+            return
+        if m.driver_id or m.score < UNSURE_SCORE:  # unauthorized, or clearly someone else
+            r["non_matches"] += 1
+            r["last"] = m
+        if r["non_matches"] < UNKNOWN_AFTER:
+            return
+        was = self.driver["name"]
+        why = (f"Driver changed: {m.name} is registered but not authorized to drive" if r["last"].driver_id
+               else f"Driver changed: unknown person in the driver's seat (was {was})")
+        log.warning("%s", why)
+        for eid, _ in list(self.open_events.values()):  # their alerts belonged to the previous driver
+            self._resolve_event(eid)
+        self.open_events.clear()
+        self.fusion.reset()
+        self._reset_driver_model()
+        self.verified, self.driver, self.identity = False, None, "unknown"
+        self.recheck = None
+        self.unverified_since, self.last_verify_at, self.non_matches = now, now, 0
+        self.match_streak, self.last_non_match = (None, 0), r["last"]
+        self.unknown_event = self._raise_event("unverified_driver", "critical", why,
+                                               photo=face_photo(frame, face), local_alert=False)
+        self._publish_status(now, force=True)
         self._publish_status(now, force=True)
 
     # --- per-frame work ---
@@ -465,10 +528,11 @@ class Pipeline:
         jaw = face.jaw_open
         mouth = sm["mouth"](jaw if jaw is not None else drowsiness.mouth_aspect_ratio(face.points))
         yaw, pitch, roll = sm["yaw"](yaw), sm["pitch"](pitch), sm["roll"](roll)
+        gaze = sm["gaze"](face.gaze_down)
 
         # Learn this driver's normal eyes / head position, then judge relative to it.
         if not self.baseline.ready:
-            self.baseline.add(ear, closure, yaw, pitch, roll)
+            self.baseline.add(ear, closure, yaw, pitch, roll, gaze)
             if self.baseline.ready:
                 b = self.baseline
                 log.info("calibrated driver: open EAR %.3f, eye closure %s, neutral yaw %.0f° pitch %.0f° roll %.0f°",
@@ -486,7 +550,7 @@ class Pipeline:
                 i = int(self.emotion_avg.argmax())
                 self.last_emotion = (self.emotion.labels[i], float(self.emotion_avg[i]))
         return Signals(True, ear, rel_yaw, rel_pitch, rel_roll, *self.last_emotion, eyes_closed=closed,
-                       mouth_open=mouth)
+                       mouth_open=mouth, gaze_down=self.baseline.relative_gaze(gaze))
 
     def _apply_fusion(self, sig, now):
         result = self.fusion.update(sig, now)
@@ -538,7 +602,8 @@ class Pipeline:
         lines = [f"{self.state.upper()}  fps {self.camera.fps:.1f}",
                  f"EAR {sig.ear:.2f}" if sig.ear is not None else "no face"]
         if sig.yaw is not None:
-            lines.append(f"yaw {sig.yaw:.0f} pitch {sig.pitch:.0f}")
+            lines.append(f"yaw {sig.yaw:.0f} pitch {sig.pitch:.0f}"
+                         + ("" if sig.gaze_down is None else f"  gaze down {sig.gaze_down:.2f}"))
         if sig.emotion:
             lines.append(f"{sig.emotion} {sig.emotion_conf:.2f}")
         m = self.fusion.metrics
@@ -607,9 +672,13 @@ class Pipeline:
                     if face is not None and frame_no % 3 == 0:
                         self._verify(frame, face, now)
                 else:
-                    sig = self._analyse(frame, faces, now, frame_no)
-                    with self.lock:
-                        self._apply_fusion(sig, now)
+                    if (face is not None and self.verify_enabled and self.identity == "verified"
+                            and (self.recheck is not None or now >= self.next_recheck_at) and frame_no % 3 == 0):
+                        self._recheck_driver(frame, face, now)
+                    if self.verified:
+                        sig = self._analyse(frame, faces, now, frame_no)
+                        with self.lock:
+                            self._apply_fusion(sig, now)
 
                 self._timing(time.perf_counter() - t0)
                 self._publish_status(now, force=False)

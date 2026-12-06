@@ -159,3 +159,65 @@ def test_app_is_told_when_nobody_is_in_the_camera():
     p._track_presence(13.0)
     assert events(p, "status")[-1]["driverPresent"] is True
     assert len(events(p, "status")) == 2  # only on changes
+
+
+# --- re-check every RECHECK_EVERY seconds while monitoring ---
+
+def monitoring(p, drivers=None):
+    from dms_edge.fusion import Fusion
+    if drivers:
+        p.drivers = drivers
+    p.open_events, p.fusion = {}, Fusion(p.cfg)
+    p._reset_driver_model = lambda: None
+    look(p, with_score(0.9), 3)
+    assert p.identity == "verified"
+    return p
+
+
+def recheck(p, probe, times, start, every=0.3):
+    t = start
+    for _ in range(times):
+        p._embedding = lambda frame, face: probe
+        p._recheck_driver(FRAME, FACE, t)
+        t += every
+    return t
+
+
+def test_recheck_waits_ten_seconds_and_a_match_keeps_the_driver():
+    p = monitoring(make_pipeline())
+    p._embedding = lambda frame, face: 1 / 0  # must not even look before 10 s
+    p._recheck_driver(FRAME, FACE, 5.0)
+    recheck(p, with_score(0.9), 1, start=11.0)
+    assert p.identity == "verified" and p.recheck is None and p.next_recheck_at == 21.0
+    assert events(p) == []
+
+
+def test_someone_else_taking_over_alerts_the_owner_with_a_photo():
+    p = monitoring(make_pipeline())
+    t = recheck(p, with_score(0.05), pl.UNKNOWN_AFTER - 1, start=11.0)
+    assert p.identity == "verified"  # a few doubtful looks are not enough
+    recheck(p, with_score(0.05), 1, start=t)
+    assert p.identity == "unknown" and not p.verified and p.driver is None
+    [e] = events(p)
+    assert e["type"] == "unverified_driver" and e["severity"] == "critical"
+    assert "Driver changed" in e["description"] and "Basit" in e["description"]
+    assert e.get("photo")
+
+
+def test_one_bad_look_then_the_driver_again_is_fine():
+    p = monitoring(make_pipeline())
+    t = recheck(p, with_score(0.05), 2, start=11.0)
+    recheck(p, with_score(0.9), 1, start=t)
+    assert p.identity == "verified" and events(p) == []
+
+
+def test_another_authorized_driver_is_switched_to_without_an_alert():
+    second = unit(RNG.normal(size=128))
+    drivers = [
+        {"id": "d1", "displayName": "Basit", "isAuthorized": True, "embeddings": [{"vector": REGISTERED.tolist()}]},
+        {"id": "d2", "displayName": "Ali", "isAuthorized": True, "embeddings": [{"vector": second.tolist()}]},
+    ]
+    p = monitoring(make_pipeline(), drivers)
+    recheck(p, second, 3, start=11.0)
+    assert p.identity == "verified" and p.driver == {"id": "d2", "name": "Ali"}
+    assert events(p) == []

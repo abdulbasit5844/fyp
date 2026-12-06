@@ -1,0 +1,153 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1040" width="1400" height="1040" font-family="Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#1f6feb"/>
+    </marker>
+    <marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c62828"/>
+    </marker>
+  </defs>
+  <rect width="1400" height="1040" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="40" y="52" font-size="30" font-weight="bold" fill="#111">Where to mount the camera</text>
+  <text x="40" y="82" font-size="17" fill="#444">Vision Based Driver Monitoring System · Pi camera (OV5647, 640×480) · driver on the right (Pakistan, right-hand drive)</text>
+
+  <!-- ===== Panel 1: side view ===== -->
+  <rect x="30" y="105" width="760" height="560" rx="14" fill="#f7f9fc" stroke="#d0d7de"/>
+  <text x="50" y="138" font-size="20" font-weight="bold" fill="#111">1  Side view: low and in front, looking up at the face</text>
+
+  <!-- windscreen and dashboard -->
+  <line x1="150" y1="330" x2="230" y2="470" stroke="#9aa7b4" stroke-width="5"/>
+  <text x="95" y="322" font-size="14" fill="#6b7785">windscreen</text>
+  <path d="M250,470 L470,470 L470,500 L230,500 Z" fill="#cfd6de"/>
+  <text x="262" y="520" font-size="14" fill="#6b7785">dashboard</text>
+
+  <!-- steering wheel (side) and column -->
+  <line x1="355" y1="470" x2="455" y2="395" stroke="#444" stroke-width="7" stroke-linecap="round"/>
+  <ellipse cx="455" cy="395" rx="10" ry="82" transform="rotate(-25 455 395)" fill="none" stroke="#222" stroke-width="9"/>
+  <text x="470" y="300" font-size="14" fill="#333">steering wheel</text>
+
+  <!-- seat -->
+  <path d="M600,600 L720,600 L720,580 L620,580 Z" fill="#b9c2cc"/>
+  <path d="M705,585 L745,330 L765,334 L728,600 Z" fill="#b9c2cc"/>
+  <!-- driver -->
+  <circle cx="660" cy="290" r="38" fill="#f2c9a5" stroke="#8a6a50" stroke-width="2"/>
+  <circle cx="634" cy="282" r="4" fill="#333"/>
+  <path d="M640,330 L700,330 L715,470 L650,470 Z" fill="#5b7fa6"/>
+  <path d="M650,470 L715,470 L700,580 L560,580 L560,555 L650,550 Z" fill="#3e5c7d"/>
+  <path d="M645,360 L560,420 L512,404" stroke="#5b7fa6" stroke-width="16" fill="none" stroke-linecap="round"/>
+
+  <!-- eye line -->
+  <line x1="140" y1="282" x2="760" y2="282" stroke="#888" stroke-width="1.5" stroke-dasharray="7 6"/>
+  <text x="150" y="272" font-size="14" fill="#555">driver's eye level</text>
+
+  <!-- camera on the column, behind the wheel -->
+  <rect x="352" y="430" width="34" height="24" rx="4" fill="#1f6feb" transform="rotate(-15 369 442)"/>
+  <circle cx="384" cy="437" r="6" fill="#0b3d91"/>
+  <text x="236" y="452" font-size="15" font-weight="bold" fill="#1f6feb">CAMERA</text>
+
+  <!-- sight line camera -> face -->
+  <line x1="390" y1="434" x2="626" y2="296" stroke="#1f6feb" stroke-width="3" marker-end="url(#arr)"/>
+  <!-- angle arc -->
+  <path d="M470,434 A80,80 0 0 0 459,394" fill="none" stroke="#1f6feb" stroke-width="2"/>
+  <line x1="390" y1="434" x2="490" y2="434" stroke="#1f6feb" stroke-width="1.5" stroke-dasharray="4 4"/>
+  <text x="236" y="470" font-size="15" fill="#1f6feb" font-weight="bold">aimed up 15–25°</text>
+
+  <!-- height difference -->
+  <line x1="300" y1="286" x2="300" y2="428" stroke="#555" stroke-width="1.5" marker-start="url(#arrG)" marker-end="url(#arrG)"/>
+  <text x="190" y="355" font-size="15" fill="#222">15–25 cm</text>
+  <text x="190" y="374" font-size="15" fill="#222">below the eyes</text>
+
+  <!-- distance -->
+  <line x1="398" y1="610" x2="640" y2="610" stroke="#555" stroke-width="1.5" marker-start="url(#arrG)" marker-end="url(#arrG)"/>
+  <text x="440" y="635" font-size="15" fill="#222">50–80 cm from the face (best ≈ 60 cm)</text>
+
+  <!-- phone glance -->
+  <rect x="566" y="528" width="26" height="12" rx="2" fill="#222" transform="rotate(-20 579 534)"/>
+  <line x1="636" y1="296" x2="586" y2="520" stroke="#c62828" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrR)"/>
+  <text x="440" y="548" font-size="14" fill="#c62828">phone in the lap</text>
+
+  <!-- ===== Panel 2: top view ===== -->
+  <rect x="810" y="105" width="560" height="350" rx="14" fill="#f7f9fc" stroke="#d0d7de"/>
+  <text x="830" y="138" font-size="20" font-weight="bold" fill="#111">2  Top view: straight ahead of the driver</text>
+  <!-- car outline -->
+  <path d="M860,175 L1320,175 L1320,430 L860,430 Z" fill="none" stroke="#9aa7b4" stroke-width="3"/>
+  <line x1="860" y1="200" x2="1320" y2="200" stroke="#9aa7b4" stroke-width="6"/>
+  <text x="1035" y="194" font-size="13" fill="#6b7785">windscreen (front of the car)</text>
+  <rect x="860" y="200" width="460" height="38" fill="#cfd6de"/>
+  <!-- centre console -->
+  <rect x="1060" y="238" width="60" height="150" fill="#e3e8ee"/>
+  <text x="1038" y="410" font-size="13" fill="#6b7785">centre console</text>
+  <!-- passenger seat (left) -->
+  <rect x="915" y="300" width="100" height="95" rx="10" fill="#d8dee5"/>
+  <text x="925" y="352" font-size="13" fill="#6b7785">passenger</text>
+  <!-- driver seat (right) -->
+  <rect x="1165" y="300" width="100" height="95" rx="10" fill="#d8dee5"/>
+  <circle cx="1215" cy="318" r="22" fill="#f2c9a5" stroke="#8a6a50" stroke-width="2"/>
+  <text x="1188" y="382" font-size="13" fill="#333">driver</text>
+  <!-- steering wheel -->
+  <rect x="1165" y="262" width="100" height="10" rx="5" fill="#222"/>
+  <!-- camera -->
+  <rect x="1204" y="241" width="22" height="14" rx="3" fill="#1f6feb"/>
+  <!-- cone -->
+  <path d="M1215,255 L1189,296 M1215,255 L1241,296" stroke="#1f6feb" stroke-width="2" stroke-dasharray="5 4"/>
+  <path d="M1215,255 L1215,296" stroke="#1f6feb" stroke-width="3"/>
+  <text x="1238" y="228" font-size="14" fill="#1f6feb" font-weight="bold">best</text>
+  <!-- acceptable zone -->
+  <path d="M1204,250 L1125,262" stroke="#2e7d32" stroke-width="2" stroke-dasharray="3 4"/>
+  <text x="870" y="260" font-size="13" fill="#2e7d32">OK: up to 15° towards</text>
+  <text x="870" y="276" font-size="13" fill="#2e7d32">the centre (dashboard</text>
+  <text x="870" y="292" font-size="13" fill="#2e7d32">left of the wheel)</text>
+  <text x="830" y="445" font-size="14" fill="#333">Camera in line with the driver's nose; never more than 20° to the side.</text>
+
+  <!-- ===== Panel 3: what the camera should see ===== -->
+  <rect x="810" y="470" width="560" height="195" rx="14" fill="#f7f9fc" stroke="#d0d7de"/>
+  <text x="830" y="502" font-size="20" font-weight="bold" fill="#111">3  What the camera should see</text>
+  <rect x="840" y="520" width="176" height="132" fill="#e9eef4" stroke="#333" stroke-width="2"/>
+  <line x1="898" y1="520" x2="898" y2="652" stroke="#b0b8c2" stroke-dasharray="3 3"/>
+  <line x1="957" y1="520" x2="957" y2="652" stroke="#b0b8c2" stroke-dasharray="3 3"/>
+  <line x1="840" y1="564" x2="1016" y2="564" stroke="#b0b8c2" stroke-dasharray="3 3"/>
+  <line x1="840" y1="608" x2="1016" y2="608" stroke="#b0b8c2" stroke-dasharray="3 3"/>
+  <ellipse cx="928" cy="580" rx="25" ry="33" fill="#f2c9a5" stroke="#8a6a50" stroke-width="2"/>
+  <circle cx="919" cy="573" r="3" fill="#333"/>
+  <circle cx="937" cy="573" r="3" fill="#333"/>
+  <path d="M918,596 Q928,602 938,596" stroke="#8a6a50" stroke-width="2" fill="none"/>
+  <path d="M898,640 Q928,612 958,640" fill="#5b7fa6"/>
+  <text x="1030" y="540" font-size="14" fill="#222">• Whole face in the middle of the picture,</text>
+  <text x="1042" y="558" font-size="14" fill="#222">eyes in the upper half, head upright</text>
+  <text x="1030" y="582" font-size="14" fill="#222">• Face about a quarter of the frame wide</text>
+  <text x="1042" y="600" font-size="14" fill="#222">(≈150 px; at least 100 px)</text>
+  <text x="1030" y="624" font-size="14" fill="#222">• Nothing in front of the face: wheel rim,</text>
+  <text x="1042" y="642" font-size="14" fill="#222">spokes, hands, cap, sun visor</text>
+
+  <!-- ===== Panel 4: why low ===== -->
+  <rect x="30" y="680" width="660" height="200" rx="14" fill="#eef6ee" stroke="#b9d8bb"/>
+  <text x="50" y="712" font-size="20" font-weight="bold" fill="#1b5e20">Why low and in front</text>
+  <text x="50" y="742" font-size="15" fill="#222">• Looking at a phone tips the head down. From below, the face turns towards</text>
+  <text x="62" y="762" font-size="15" fill="#222">the camera, so the eyes and the downward pitch stay visible and the unit</text>
+  <text x="62" y="782" font-size="15" fill="#222">raises "Distracted by phone".</text>
+  <text x="50" y="808" font-size="15" fill="#222">• Straight ahead, a glance at the mirrors reads as a clean left/right turn,</text>
+  <text x="62" y="828" font-size="15" fill="#222">so mirror checks are told apart from looking away.</text>
+  <text x="50" y="854" font-size="15" fill="#222">• Eyes are seen from the front: eye closure and blinks are measured best.</text>
+
+  <!-- ===== Panel 5: avoid ===== -->
+  <rect x="710" y="680" width="660" height="200" rx="14" fill="#fdf0f0" stroke="#e5b9b9"/>
+  <text x="730" y="712" font-size="20" font-weight="bold" fill="#b71c1c">Avoid</text>
+  <text x="730" y="742" font-size="15" fill="#222">✗ Rear-view mirror or roof: from above, a phone glance shows only the</text>
+  <text x="742" y="762" font-size="15" fill="#222">top of the head and the eyes are hidden by the brows.</text>
+  <text x="730" y="788" font-size="15" fill="#222">✗ Far to the side (passenger side, A-pillar): head turns are misread.</text>
+  <text x="730" y="814" font-size="15" fill="#222">✗ A bright window or the sun behind the driver: the face goes dark.</text>
+  <text x="730" y="840" font-size="15" fill="#222">✗ Loose mounts: vibration blurs the eyes. Fix it firmly, cable clipped.</text>
+  <text x="730" y="866" font-size="15" fill="#222">✗ Night driving: this camera has no infrared; it needs cabin light.</text>
+
+  <!-- ===== Panel 6: desk test + calibration ===== -->
+  <rect x="30" y="895" width="1340" height="130" rx="14" fill="#fff8e1" stroke="#ecd48a"/>
+  <text x="50" y="927" font-size="20" font-weight="bold" fill="#7a5a00">Testing at a desk (same geometry as the car)</text>
+  <text x="50" y="955" font-size="15" fill="#222">Sit upright. Put the camera about 60 cm in front of you on a stack of books so the lens is 15–25 cm below your eyes, and tilt it up at your face.</text>
+  <text x="50" y="978" font-size="15" fill="#222">Hold the phone in your lap or just above the desk edge to test "Distracted by phone"; look left and right past the camera to test mirror checks.</text>
+  <text x="50" y="1004" font-size="15" font-weight="bold" fill="#222">Calibration: when detection starts, look straight ahead (at the "road") for the first 4 seconds. The unit learns your normal head position then.</text>
+</svg>

@@ -349,7 +349,7 @@ const LABELS = {
   yawning: 'Driver is yawning',
   fatigue: 'Driver showing signs of fatigue',
   inattention: 'Driver not watching the road',
-  looking_down: 'Driver looking down (phone?)',
+  looking_down: 'Driver distracted by phone (looking down)',
   emotional_distress: 'Driver appears distressed',
   unverified_driver: 'Unrecognized driver',
   unauthorized_occupant: 'Unknown person in vehicle',

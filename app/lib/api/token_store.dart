@@ -12,11 +12,22 @@ class TokenStore {
 
   String? accessToken;
   String? refreshToken;
-  String serverUrl = 'http://raspberrypi.local:3000'; // the Pi's mDNS name: survives hotspot IP changes
+  static const defaultServer = 'http://raspberrypi.local:3000'; // the Pi's mDNS name: survives hotspot IP changes
+  String serverUrl = defaultServer;
+
+  /// The unit is reached on the same Wi-Fi only. An address saved while it ran
+  /// Tailscale (100.64.0.0/10) no longer answers, so it goes back to the default.
+  static String usableServer(String? saved) {
+    if (saved == null || saved.isEmpty) return defaultServer;
+    final host = Uri.tryParse(saved)?.host ?? '';
+    final m = RegExp(r'^100\.(\d+)\.\d+\.\d+$').firstMatch(host);
+    if (m != null && int.parse(m.group(1)!) >= 64 && int.parse(m.group(1)!) <= 127) return defaultServer;
+    return saved;
+  }
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
-    serverUrl = prefs.getString(_kServer) ?? serverUrl;
+    serverUrl = usableServer(prefs.getString(_kServer));
     accessToken = await _read(_kAccess);
     refreshToken = await _read(_kRefresh);
   }
