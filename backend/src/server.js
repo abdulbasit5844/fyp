@@ -15,6 +15,7 @@ const bridge = require('./realtime/mqttBridge');
 const whatsapp = require('./services/whatsappService');
 const notify = require('./services/notificationService');
 const networkLocation = require('./services/networkLocation');
+const dashboardSync = require('./services/dashboardSync');
 
 async function main() {
   await connectDB();
@@ -30,6 +31,7 @@ async function main() {
   whatsapp.init();
   notify.startRetryWorker(); // escalation messages that waited for the internet
   networkLocation.start(); // Wi-Fi / IP location while there is no GPS module
+  dashboardSync.start(); // central admin dashboard, when DASHBOARD_URL / DASHBOARD_SYNC_KEY are set
 
   server.listen(config.port, () => {
     console.log(`[server] ${useTls ? 'https' : 'http'}://0.0.0.0:${config.port} (${config.env})`);
@@ -40,6 +42,7 @@ async function main() {
     server.close();
     notify.stopRetryWorker();
     networkLocation.stop();
+    dashboardSync.stop();
     await bridge.close();
     await mongoose.disconnect();
     process.exit(0);

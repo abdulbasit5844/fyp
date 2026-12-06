@@ -14,6 +14,7 @@ function attach(server) {
     try {
       const user = await userFromToken(token);
       ownerId = String(accountOwnerId(user));
+      ws.userId = String(user._id);
     } catch {
       ws.close(4401, 'Unauthorized');
       return;
@@ -46,4 +47,12 @@ function broadcast(ownerId, type, data) {
   for (const ws of set) if (ws.readyState === ws.OPEN) ws.send(msg);
 }
 
-module.exports = { attach, broadcast };
+// A suspended or deleted account loses its live feed at once (all of an
+// owner's family share the owner's set, so this looks at each socket's user).
+function closeUser(userId) {
+  for (const set of sockets.values()) {
+    for (const ws of set) if (ws.userId === String(userId)) ws.close(4401, 'Account suspended');
+  }
+}
+
+module.exports = { attach, broadcast, closeUser };

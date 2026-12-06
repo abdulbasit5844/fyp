@@ -2,6 +2,8 @@ const { User } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { verifyAccessToken } = require('../services/tokenService');
 
+const SUSPENDED = 'This account has been suspended by the administrator.';
+
 // Family members and guests act on their owner's vehicle data.
 function accountOwnerId(user) {
   return ['family', 'guest'].includes(user.role) && user.owner ? user.owner : user._id;
@@ -16,6 +18,7 @@ async function userFromToken(token) {
   }
   const user = await User.findById(payload.sub);
   if (!user || !user.isActive) throw ApiError.unauthorized('Account not found or deactivated');
+  if (user.suspended) throw ApiError.unauthorized(SUSPENDED);
   return user;
 }
 
@@ -33,4 +36,4 @@ const requireRole = (...roles) => (req, res, next) => {
   next();
 };
 
-module.exports = { requireAuth, requireRole, userFromToken, accountOwnerId };
+module.exports = { requireAuth, requireRole, userFromToken, accountOwnerId, SUSPENDED };

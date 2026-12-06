@@ -4,3 +4,8 @@ pi-backup/
 *.tgz
 *.tar
 *.tar.gz
+
+# Dashboard: dependencies and the built React app (deploy.sh builds it)
+node_modules/
+dashboard/server/public/
+dashboard/server/.env

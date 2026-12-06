@@ -33,3 +33,13 @@ systemctl --user enable dms-backend dms-edge >/dev/null
 systemctl --user restart dms-backend dms-edge
 sleep 3
 systemctl --user --no-pager --lines=0 status dms-backend dms-edge | grep -E "●|Active:"
+
+# Admin dashboard (dashboard/server, built React app included): only once it
+# has been set up here with dashboard-setup.sh.
+if [[ -f dashboard/server/.env ]]; then
+  echo "==> dashboard"
+  (cd dashboard/server && npm ci --omit=dev --no-fund --no-audit --loglevel=error)
+  cp deploy/systemd/dms-dashboard.service ~/.config/systemd/user/
+  systemctl --user daemon-reload
+  systemctl --user restart dms-dashboard
+fi

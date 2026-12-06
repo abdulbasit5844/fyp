@@ -31,6 +31,9 @@ const userSchema = new mongoose.Schema(
     owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
 
     isActive: { type: Boolean, default: true },
+    // Set from the admin dashboard: the account cannot sign in until re-enabled.
+    suspended: { type: Boolean, default: false },
+    suspendReason: { type: String, default: '', maxlength: 300 },
     deactivatedAt: { type: Date, default: null }, // data kept 90 days after this, FR8.3
 
     failedLoginAttempts: { type: Number, default: 0, select: false, private: true },

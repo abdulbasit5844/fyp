@@ -38,6 +38,13 @@ const config = {
     enabled: process.env.GEOLOCATION !== 'off' && env !== 'test',
     googleKey: process.env.GOOGLE_GEOLOCATION_API_KEY,
   },
+  // Central admin dashboard: this unit pushes its records there and picks up
+  // admin commands (suspend an account, rename a car, ...). Off without both.
+  dashboard: {
+    url: (process.env.DASHBOARD_URL || '').replace(/\/+$/, ''),
+    key: process.env.DASHBOARD_SYNC_KEY || '',
+    intervalMs: Number(process.env.DASHBOARD_SYNC_INTERVAL_MS) || 30000,
+  },
   // Gmail by default; EMAIL_PASS is a Google app password, not the account password.
   email: {
     user: process.env.EMAIL_USER,
@@ -51,5 +58,7 @@ if (!config.jwt.secret || config.jwt.secret === 'change-me') {
   if (env === 'production') throw new Error('JWT_SECRET must be set in production');
   config.jwt.secret = 'dev-only-secret';
 }
+
+config.dashboard.enabled = Boolean(config.dashboard.url && config.dashboard.key) && env !== 'test';
 
 module.exports = config;

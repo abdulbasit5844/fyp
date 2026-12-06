@@ -5,6 +5,7 @@
 | `backend/` | Node.js + Express + MongoDB API, JWT auth, WebSocket feed, MQTT bridge, FCM/SMS escalation |
 | `edge/` | Python pipeline on the Pi: camera → MediaPipe landmarks → EAR, head pose, emotion → fusion → alerts, clips |
 | `app/` | Flutter app (iPhone, Android, Windows/Linux desktop): login, live status, alerts, event logs + video, settings |
+| `dashboard/` | Admin dashboard: Express MVC API + MongoDB (`server/`) and a React app (`web/`); the units sync to it |
 | `deploy/` | Pi setup script, install script and systemd user services |
 | `docs/mqtt-contract.md` | Topics and payloads between the edge pipeline and the backend |
 
@@ -161,9 +162,22 @@ cd app && flutter test
 * **The owner forgot theirs**: on the Pi run
   `cd ~/dms/backend && npm run reset-password -- you@example.com`. It prints a new password.
 
+## Admin dashboard
+
+`dashboard/server` is a separate Express (MVC) API with its own MongoDB database (`dms_admin`); it serves the
+React app from `dashboard/web` (built with `npm run build` there, into `server/public`). Every unit's backend
+pushes its accounts, cars, drivers, contacts, settings, events (with photos) and notification logs to it every
+30 s when `DASHBOARD_URL` and `DASHBOARD_SYNC_KEY` are set in `backend/.env`, catches up after time offline, and
+carries out admin commands (suspend / re-enable, reset password, delete, rename, unlink, detection on/off, alert
+settings, resolve events). Accounts with the same email on several units are one user with several cars.
+
+On the Pi (for testing): `bash ~/dms/deploy/dashboard-setup.sh` sets it up on port 4000, registers the unit and
+prints the first admin's password. Elsewhere (e.g. EC2): `npm ci --omit=dev`, a `.env` from `.env.example`
+(`COOKIE_SECURE=true` behind HTTPS), `npm run create-admin -- you@example.com`, `npm run create-unit -- <unit-id>`,
+then point each unit's `DASHBOARD_URL` at it.
+
 ## Not built yet
 
-* Web admin dashboard (Module 8): the backend's `/api/users` admin endpoints exist; the React UI does not.
 * Unauthorized occupant detection while parked (FR4.1) and key-left-inside (FR4.2) need engine/door
   signals and an object-detection model.
 * Mobile push on the Flutter side needs a Firebase project (`firebase_messaging`; on iPhone also an APNs key).

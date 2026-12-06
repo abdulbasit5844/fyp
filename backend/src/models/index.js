@@ -7,4 +7,5 @@ module.exports = {
   VideoClip: require('./VideoClip'),
   SystemConfig: require('./SystemConfig'),
   AlertLog: require('./AlertLog'),
+  SyncState: require('./SyncState'),
 };

@@ -1,6 +1,7 @@
 const { User, SystemConfig } = require('../models');
 const ApiError = require('../utils/ApiError');
 const { issueSession, parseRefreshToken } = require('../services/tokenService');
+const { SUSPENDED } = require('../middleware/auth');
 
 // FR5.1 – registration always creates an owner account with default settings.
 async function register(req, res) {
@@ -47,6 +48,8 @@ async function login(req, res) {
     throw ApiError.unauthorized('Invalid email or password');
   }
 
+  // Only said after the right password, so it does not reveal which emails exist.
+  if (user.suspended) throw ApiError.forbidden(SUSPENDED);
   user.registerSuccessfulLogin();
   res.json(await issueSession(user, req.get('user-agent')));
 }
@@ -61,6 +64,7 @@ async function refresh(req, res) {
     (t) => t.tokenHash === parsed.tokenHash && t.expiresAt > Date.now()
   );
   if (!user || !user.isActive || !stored) throw ApiError.unauthorized('Invalid or expired refresh token');
+  if (user.suspended) throw ApiError.unauthorized(SUSPENDED);
 
   user.refreshTokens.pull(stored._id);
   res.json(await issueSession(user, req.get('user-agent')));
