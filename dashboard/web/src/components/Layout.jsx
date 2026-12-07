@@ -145,7 +145,7 @@ export default function Layout() {
       </aside>
       <main className="main">
         <header className="topbar">
-          <button className="btn ghost icon menu-btn" onClick={() => setMenu((m) => !m)}><Menu size={18} /></button>
+          <button className="btn ghost icon menu-btn" aria-label="Menu" title="Menu" onClick={() => setMenu((m) => !m)}><Menu size={18} /></button>
           <div>
             <h1>{title}</h1>
             <div className={`live-dot ${live.connected ? '' : 'off'}`} title="Updates appear here as vehicle units sync">
@@ -154,11 +154,11 @@ export default function Layout() {
           </div>
           <GlobalSearch />
         </header>
-        <AnimatePresence mode="wait">
-          <motion.div key={loc.pathname} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25 }}>
-            <Outlet />
-          </motion.div>
-        </AnimatePresence>
+        {/* A CSS fade-in per page. No exit animation: waiting for the old page to
+            animate out could leave the new one invisible. */}
+        <div key={loc.pathname} className="page-in">
+          <Outlet />
+        </div>
       </main>
     </div>
   );
