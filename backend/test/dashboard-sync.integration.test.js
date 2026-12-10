@@ -259,6 +259,26 @@ test('a unit that missed a suspension is brought back in line', opts, async () =
   assert.equal((await User.findById(s.familyPi)).suspended, false);
 });
 
+test('an account already suspended on the unit stays suspended when the dashboard first sees it', opts, async () => {
+  // Regression: the new dashboard account started as active, so the dashboard
+  // sent the unit a command to re-enable it.
+  const u = new User({ name: 'Already Suspended', email: 'already.suspended@unit.test', role: 'owner', suspended: true });
+  await u.setPassword('Password123!');
+  await u.save();
+  await syncNow();
+  const found = (await admin('GET', '/api/users?q=already.suspended')).body.items[0];
+  assert.equal(found.suspended, true);
+  const open = (await admin('GET', '/api/admin/commands?status=open')).body.items;
+  assert.equal(open.some((c) => c.summary.includes('already.suspended')), false, 'dashboard queued a command');
+  await syncNow();
+  assert.equal((await User.findById(u._id)).suspended, true);
+  // Clean up: the next full sync removes it from the dashboard.
+  await User.deleteOne({ _id: u._id });
+  sync.reset();
+  await syncNow();
+  assert.equal((await admin('GET', '/api/users?q=already.suspended')).body.items.length, 0);
+});
+
 test('password reset: the new password works on the unit, the old one does not', opts, async () => {
   const r = await admin('POST', `/api/users/${s.family}/reset-password`);
   assert.equal(r.status, 200);

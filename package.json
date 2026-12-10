@@ -1,0 +1,16 @@
+{
+  "name": "vision-dms",
+  "private": true,
+  "description": "Vision Based Driver Monitoring System: run every test and seed the database from here",
+  "scripts": {
+    "test:unit": "npm --prefix backend run test:unit && npm --prefix dashboard/server test && cd edge && .venv/bin/python -m pytest -q && cd ../app && flutter test",
+    "test:e2e": "npm --prefix backend run test:integration && npm --prefix e2e test",
+    "seed": "npm --prefix backend run seed --",
+    "seed:clear": "npm --prefix backend run seed:clear",
+    "install:all": "npm --prefix backend install && npm --prefix dashboard/server install && npm --prefix dashboard/web install && npm --prefix e2e install",
+    "build:dashboard": "npm --prefix dashboard/web run build",
+    "build:ios": "cd app && flutter build ios --release",
+    "install:ios": "cd app && flutter install --release",
+    "seed:pi": "bash deploy/seed-pi.sh"
+  }
+}

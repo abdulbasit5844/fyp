@@ -12,7 +12,11 @@
     "dev": "node --watch src/server.js",
     "check:schemas": "node scripts/check-schemas.js",
     "test": "node --test \"test/**/*.test.js\"",
-    "reset-password": "node scripts/reset-password.js"
+    "reset-password": "node scripts/reset-password.js",
+    "test:unit": "node --test \"test/**/*.unit.test.js\"",
+    "test:integration": "node --test \"test/**/*.integration.test.js\"",
+    "seed": "node scripts/seed.js",
+    "seed:clear": "node scripts/seed.js --clear"
   },
   "dependencies": {
     "baileys": "7.0.0-rc14",

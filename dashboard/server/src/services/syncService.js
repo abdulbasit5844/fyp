@@ -51,7 +51,14 @@ async function upsertUsers(site, users) {
     );
 
     let account = await Account.findOne({ email });
-    if (!account) account = new Account({ email, name: str(u.name, 100) || email, joinedAt: link.createdAt });
+    // A new account starts as the unit has it: no admin has decided anything yet,
+    // so a user already suspended on the unit stays suspended.
+    if (!account) {
+      account = new Account({
+        email, name: str(u.name, 100) || email, joinedAt: link.createdAt,
+        suspended: link.suspended, ...(link.suspended && { suspendedAt: new Date(), suspendReason: 'Suspended on the vehicle unit' }),
+      });
+    }
     const i = account.links.findIndex((l) => l.site.equals(site._id) && l.remoteId === remoteId);
     if (i >= 0) account.links.splice(i, 1, link);
     else account.links.push(link);

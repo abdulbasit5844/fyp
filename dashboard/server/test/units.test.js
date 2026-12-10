@@ -1,5 +1,5 @@
 // Pure helpers: the risk score and safe search. The full API is tested end to
-// end with a real unit backend in backend/test/dashboard-sync.test.js.
+// end with a real unit backend in backend/test/dashboard-sync.integration.test.js.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { riskScore } = require('../src/services/presenters');
