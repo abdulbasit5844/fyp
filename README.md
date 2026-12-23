@@ -1,24 +1,138 @@
 # Vision Based Driver Monitoring and Safety Assistance System
 
+A low-cost driver safety system for any car. A camera and a Raspberry Pi 4 watch the driver, detect drowsiness and
+distraction in real time, sound an alarm, and message emergency contacts with the location if the driver does not
+respond. A mobile app serves the owner and family, and a web dashboard serves the administrator.
+
+*Final year project, BS Artificial Intelligence, COMSATS University Islamabad.*
+
+[Problem](#the-problem) · [Solution](#the-solution) · [How it works](#how-it-works) · [Features](#features) ·
+[Technologies](#technologies-used) · [Setup](#first-time-pi-setup) · [Tests](#tests) · [Limitations](#limitations)
+
+## The problem
+
+Tired, distracted or upset drivers cause road accidents, and often do not notice their own condition getting worse.
+
+- **Most cars cannot help.** Driver monitoring is mainly found in expensive cars. Low- and mid-range cars have
+  nothing that watches the driver.
+- **Nobody is told.** If a driver stops responding, family or friends do not find out automatically, or learn where
+  the car is.
+- **Cloud monitoring is a poor fit.** It needs a constant internet connection, adds delay, and sends video of the
+  driver away from the car.
+- **Unknown drivers go unnoticed.** Many cars cannot tell the owner that a stranger is in the driver's seat.
+
+## The solution
+
+All detection runs **inside the car**, on a Raspberry Pi 4, so warnings do not depend on the internet.
+
+| Problem | What this system does |
+|---|---|
+| Drowsy or distracted driving goes unnoticed | Tracks the eyes, mouth, head position and expression, and warns with a buzzer and an LED |
+| The driver does not respond | Waits for an acknowledgement (15 s by default), then messages up to 5 emergency contacts with a Google Maps link |
+| Cloud delay and lost connections | Detects, alerts and records offline; messages that could not be sent are retried when the internet returns |
+| Privacy | Analyses video on the Pi and records only short clips around an event. Clips stay on the Pi; the dashboard gets the event records and the unknown-driver photo |
+| Unknown driver | Recognises registered drivers by face, and sends the owner an alert with a photo when it sees someone else |
+| Cost | Uses a Raspberry Pi 4, a camera module and a few small parts, with free pretrained AI models |
+
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph car["In the car: Raspberry Pi 4"]
+    cam[Camera] --> edge["AI pipeline<br/>Python"]
+    gps[GPS] --> edge
+    edge <--> io["Buzzer, LED,<br/>button"]
+    edge <-->|MQTT| api["Backend<br/>Node.js + Express"]
+    api <--> db[(MongoDB)]
+    edge -->|live video| mtx[MediaMTX]
+  end
+  api <-->|REST + WebSocket| app["Mobile app<br/>Flutter"]
+  mtx --> app
+  api -->|"WhatsApp, email, SMS, push"| people["Owner and<br/>emergency contacts"]
+  api <-->|sync every 30 s| dash["Admin dashboard<br/>Express + React"]
+  dash <--> db2[(MongoDB)]
+```
+
+1. **See:** the camera sends 640×480 video at 15 frames per second to the Python pipeline.
+2. **Understand:** AI models find the face, its landmarks, the expression and who is driving.
+3. **Decide:** the signals are combined over time, so a blink or a mirror check does not raise an alarm.
+4. **Warn:** the buzzer and LED go off, and the event appears in the app.
+5. **Escalate:** if a critical alert is not acknowledged with the button or in the app, the emergency contacts are messaged.
+6. **Record:** a clip from 15 s before to 15 s after the event is saved for review.
+
+## Features
+
+| What it detects | How |
+|---|---|
+| Drowsiness | Eyes closed for about 2 s (eye aspect ratio), or the head nodding with closed eyes |
+| Fatigue | Share of time with closed eyes (PERCLOS), repeated yawns, slow blinks |
+| Distraction | Head turned away, or the face out of view |
+| Looking down at a phone | Head and eyes down for a sustained time |
+| Emotional distress | Anger or fear that lasts |
+| Unknown driver | Face does not match any registered driver |
+
+**Mobile app:** live status and video, alerts, event history with clips, drivers and face registration, emergency
+contacts, family and guest access, detection settings.
+
+**Admin dashboard:** all users, vehicles and safety events in one place, charts, search, account and vehicle
+controls, audit log, admin accounts and password reset.
+
+## Technologies used
+
+| Part | Technology | What it is used for |
+|---|---|---|
+| **Hardware** | Raspberry Pi 4, OV5647 camera module | Runs the whole in-car system and films the driver |
+| | Buzzer, LED, push button, NEO-6M GPS (optional) | Warning, acknowledgement and location |
+| **AI and vision** | Python, OpenCV, NumPy | Video pipeline, image processing and head pose |
+| | MediaPipe Face Landmarker on LiteRT | Face landmarks for the eyes, mouth and head |
+| | YuNet, SFace, MobileFaceNet on ONNX Runtime / OpenCV | Face detection, driver recognition, expression |
+| | Picamera2, gpiozero, pySerial, FFmpeg | Camera, buzzer/LED/button, GPS, event clips |
+| **Backend** | Node.js, Express | REST API for the app |
+| | MongoDB, Mongoose | Accounts, drivers, events and settings |
+| | MQTT (Mosquitto) | Messages between the AI pipeline and the backend |
+| | WebSocket, MediaMTX | Live status and live video in the app |
+| | JWT, bcrypt, Helmet | Sign-in, password hashing and secure headers |
+| **Messages** | WhatsApp (Baileys), email (Nodemailer), Twilio SMS, ntfy, Firebase | Alerts to the owner and emergency contacts; each one is optional |
+| **Mobile app** | Flutter, Dart, Provider, media_kit | One codebase for iPhone, Android and desktop |
+| **Admin dashboard** | React, Vite, Recharts, Framer Motion | Web pages and charts |
+| | Node.js, Express (MVC), MongoDB | Dashboard API and its own central database |
+| **Testing** | Node test runner, pytest, flutter_test, Playwright | Unit, integration and browser end-to-end tests |
+| **Deployment** | systemd, Bash, Terraform (AWS EC2, Caddy) | Services on the Pi; optional cloud hosting for the dashboard |
+
+## AI models (all pretrained, nothing to train)
+
+`edge/scripts/download_models.py` fetches them; the deploy script runs it on the Pi.
+
+| Task | Model | Source |
+|---|---|---|
+| Face detection | YuNet | OpenCV Model Zoo |
+| Face landmarks → EAR drowsiness, head pose (solvePnP) | MediaPipe Face Landmarker (float16) | Google MediaPipe |
+| Driver identity | SFace, INT8, 128-d embeddings | OpenCV Model Zoo |
+| Emotion, 7 classes | MobileFaceNet facial expression, INT8 | OpenCV Model Zoo |
+
+### Optional: custom MobileNetV2 emotion model
+
+Not needed. If you later want a model trained yourself, train MobileNetV2 on FER-2013 (GPU or Colab):
+
+```
+pip install -r edge/training/requirements.txt
+python edge/training/train_emotion.py --data path/to/fer2013 --epochs 30
+```
+Copy `emotion_mobilenetv2_int8.onnx` and `.json` from `training/output/` to `~/dms/edge/models/` on the Pi;
+the pipeline prefers it automatically.
+
+## Project structure
+
 | Folder | What it is |
 |---|---|
-| `backend/` | Node.js + Express + MongoDB API, JWT auth, WebSocket feed, MQTT bridge, FCM/SMS escalation |
-| `edge/` | Python pipeline on the Pi: camera → MediaPipe landmarks → EAR, head pose, emotion → fusion → alerts, clips |
-| `app/` | Flutter app (iPhone, Android, Windows/Linux desktop): login, live status, alerts, event logs + video, settings |
-| `dashboard/` | Admin dashboard: Express MVC API + MongoDB (`server/`) and a React app (`web/`); the units sync to it |
-| `deploy/` | Pi setup script, install script and systemd user services |
-| `infra/` | Terraform config for an AWS EC2 server that hosts the admin dashboard ([infra/README.md](infra/README.md)) |
-| `docs/mqtt-contract.md` | Topics and payloads between the edge pipeline and the backend |
-
-## Architecture (all on the Raspberry Pi 4)
-
-```
-camera ─► edge pipeline (Python) ──MQTT 127.0.0.1:1883──► backend (Node) ──► MongoDB 7 (127.0.0.1)
-             │ buzzer / LED / button (GPIO)                   │  REST + WebSocket :3000
-             │ GPS (UART)                                     ▼
-             └ clips → /var/lib/dms/clips ◄── streamed ── Flutter app (laptop / Pi / phone)
-                                                              FCM push / Twilio SMS → emergency contacts
-```
+| `edge/` | Python AI pipeline on the Pi: camera, detection, alerts, clips |
+| `backend/` | Node.js API on the Pi: accounts, events, live feed, escalation messages |
+| `app/` | Flutter app |
+| `dashboard/` | Admin dashboard: Express API (`server/`) and React app (`web/`) |
+| `e2e/` | End-to-end tests of the unit and dashboard running together |
+| `deploy/` | Pi setup and install scripts, systemd services |
+| `infra/` | Terraform config for an AWS server that hosts the dashboard ([infra/README.md](infra/README.md)) |
+| `docs/` | [Setup guide](docs/SETUP.md), [MQTT messages](docs/mqtt-contract.md), [Pi inventory](docs/pi-inventory.md) |
 
 ## First-time Pi setup
 
@@ -73,27 +187,6 @@ gallery** (1 to 5 photos). Photos are sent to the unit, which reads the face wit
 camera and says which photos it could not use and why (no face, several faces, turned away, blurry, or a
 different person).
 
-## AI models (all pretrained, nothing to train)
-
-`edge/scripts/download_models.py` fetches them; the deploy script runs it on the Pi.
-
-| Task | Model | Source |
-|---|---|---|
-| Face landmarks → EAR drowsiness, head pose (solvePnP) | MediaPipe Face Landmarker (float16) | Google MediaPipe |
-| Driver identity | SFace, INT8, 128-d embeddings | OpenCV Model Zoo |
-| Emotion, 7 classes | MobileFaceNet facial expression, INT8 | OpenCV Model Zoo |
-
-### Optional: custom MobileNetV2 emotion model
-
-Not needed. If you later want a model trained yourself, train MobileNetV2 on FER-2013 (GPU or Colab):
-
-```
-pip install -r edge/training/requirements.txt
-python edge/training/train_emotion.py --data path/to/fer2013 --epochs 30
-```
-Copy `emotion_mobilenetv2_int8.onnx` and `.json` from `training/output/` to `~/dms/edge/models/` on the Pi;
-the pipeline prefers it automatically.
-
 ## Optional services
 
 * **Push notifications (FCM)**: create a Firebase project, download a service-account JSON to the Pi and
@@ -147,11 +240,12 @@ on and marked failed. Missing setup (e.g. email not configured) is not retried.
 On a laptop the edge tests need Python 3.12 (MediaPipe has no wheels for 3.13+ yet):
 `python3.12 -m venv edge/.venv && edge/.venv/bin/pip install -r edge/requirements.txt`.
 
-```
-cd backend && npm test                     # API + edge→backend flow, in-memory MongoDB
-cd edge && .venv/bin/python -m pytest      # EAR, head pose, NMEA, fusion, alerts, recorder
-                                           # (Windows: .venv/Scripts/python)
-cd app && flutter test
+From the project root:
+
+```bash
+npm run install:all    # once
+npm run test:unit      # backend, dashboard, edge (Python) and app (Flutter)
+npm run test:e2e       # API with its database, and the unit and dashboard together in Chrome
 ```
 
 ## Accounts and passwords
@@ -162,6 +256,9 @@ cd app && flutter test
 * **A family member or guest forgot theirs**: the owner resets it under **Family & guests** → ⋮ → **Reset password**.
 * **The owner forgot theirs**: on the Pi run
   `cd ~/dms/backend && npm run reset-password -- you@example.com`. It prints a new password.
+* **A dashboard admin forgot theirs**: **Forgot password?** on the dashboard's sign-in page, with the recovery code from
+  **My account**; or another admin resets it on the **Admins** page; or on the Pi run
+  `cd ~/dms/dashboard/server && npm run create-admin -- <admin email>`, which prints a new password.
 
 ## Admin dashboard
 
@@ -176,6 +273,12 @@ On the Pi (for testing): `bash ~/dms/deploy/dashboard-setup.sh` sets it up on po
 prints the first admin's password. Elsewhere (e.g. EC2): `npm ci --omit=dev`, a `.env` from `.env.example`
 (`COOKIE_SECURE=true` behind HTTPS), `npm run create-admin -- you@example.com`, `npm run create-unit -- <unit-id>`,
 then point each unit's `DASHBOARD_URL` at it.
+
+## Limitations
+
+* This is a prototype that assists the driver. It is not a certified medical or safety device.
+* Poor light, glare, sunglasses, face masks or a turned head make detection less accurate.
+* Escalation messages need the Pi to have internet; without it they wait and are retried for up to 6 hours.
 
 ## Not built yet
 
