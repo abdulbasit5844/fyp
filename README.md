@@ -7,6 +7,7 @@
 | `app/` | Flutter app (iPhone, Android, Windows/Linux desktop): login, live status, alerts, event logs + video, settings |
 | `dashboard/` | Admin dashboard: Express MVC API + MongoDB (`server/`) and a React app (`web/`); the units sync to it |
 | `deploy/` | Pi setup script, install script and systemd user services |
+| `infra/` | Terraform config for an AWS EC2 server that hosts the admin dashboard ([infra/README.md](infra/README.md)) |
 | `docs/mqtt-contract.md` | Topics and payloads between the edge pipeline and the backend |
 
 ## Architecture (all on the Raspberry Pi 4)
