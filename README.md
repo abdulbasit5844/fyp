@@ -110,16 +110,6 @@ controls, audit log, admin accounts and password reset.
 | Driver identity | SFace, INT8, 128-d embeddings | OpenCV Model Zoo |
 | Emotion, 7 classes | MobileFaceNet facial expression, INT8 | OpenCV Model Zoo |
 
-### Optional: custom MobileNetV2 emotion model
-
-Not needed. If you later want a model trained yourself, train MobileNetV2 on FER-2013 (GPU or Colab):
-
-```
-pip install -r edge/training/requirements.txt
-python edge/training/train_emotion.py --data path/to/fer2013 --epochs 30
-```
-Copy `emotion_mobilenetv2_int8.onnx` and `.json` from `training/output/` to `~/dms/edge/models/` on the Pi;
-the pipeline prefers it automatically.
 
 ## Project structure
 
