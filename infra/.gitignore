@@ -1,8 +1,0 @@
-# Provider downloads, and state/variables that describe the real account.
-# .terraform.lock.hcl is meant to be committed.
-.terraform/
-*.tfstate
-*.tfstate.*
-*.tfvars
-*.tfplan
-crash*.log

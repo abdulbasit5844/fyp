@@ -97,7 +97,7 @@ controls, audit log, admin accounts and password reset.
 | **Admin dashboard** | React, Vite, Recharts, Framer Motion | Web pages and charts |
 | | Node.js, Express (MVC), MongoDB | Dashboard API and its own central database |
 | **Testing** | Node test runner, pytest, flutter_test, Playwright | Unit, integration and browser end-to-end tests |
-| **Deployment** | systemd, Bash, Terraform (AWS EC2, Caddy) | Services on the Pi; optional cloud hosting for the dashboard |
+| **Deployment** | systemd, Bash | Runs the services on the Pi, and the scripts that install and update them |
 
 ## AI models (all pretrained, nothing to train)
 
@@ -121,7 +121,6 @@ controls, audit log, admin accounts and password reset.
 | `dashboard/` | Admin dashboard: Express API (`server/`) and React app (`web/`) |
 | `e2e/` | End-to-end tests of the unit and dashboard running together |
 | `deploy/` | Pi setup and install scripts, systemd services |
-| `infra/` | Terraform config for an AWS server that hosts the dashboard ([infra/README.md](infra/README.md)) |
 | `docs/` | [Setup guide](docs/SETUP.md), [MQTT messages](docs/mqtt-contract.md), [Pi inventory](docs/pi-inventory.md) |
 
 ## First-time Pi setup
@@ -260,7 +259,7 @@ carries out admin commands (suspend / re-enable, reset password, delete, rename,
 settings, resolve events). Accounts with the same email on several units are one user with several cars.
 
 On the Pi (for testing): `bash ~/dms/deploy/dashboard-setup.sh` sets it up on port 4000, registers the unit and
-prints the first admin's password. Elsewhere (e.g. EC2): `npm ci --omit=dev`, a `.env` from `.env.example`
+prints the first admin's password. On another server: `npm ci --omit=dev`, a `.env` from `.env.example`
 (`COOKIE_SECURE=true` behind HTTPS), `npm run create-admin -- you@example.com`, `npm run create-unit -- <unit-id>`,
 then point each unit's `DASHBOARD_URL` at it.
 
