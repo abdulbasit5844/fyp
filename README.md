@@ -37,7 +37,7 @@ All detection runs **inside the car**, on a Raspberry Pi 4, so warnings do not d
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph car["In the car: Raspberry Pi 4"]
     cam[Camera] --> edge["AI pipeline<br/>Python"]
     gps[GPS] --> edge
