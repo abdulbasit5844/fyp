@@ -20,6 +20,22 @@ async function create(req, res) {
   res.status(201).json({ admin, password });
 }
 
+// Another admin forgot their password: a new generated one, shown once. Their
+// sessions end and their recovery code stops working.
+async function resetPassword(req, res) {
+  if (String(req.admin._id) === req.params.id) throw ApiError.badRequest('Change your own password under My account');
+  const admin = await Admin.findById(req.params.id).catch(() => null);
+  if (!admin) throw ApiError.notFound('Admin not found');
+  const password = crypto.randomBytes(9).toString('base64url');
+  await admin.setPassword(password);
+  admin.failedLogins = 0;
+  admin.lockUntil = null;
+  admin.clearRecoveryCode();
+  await admin.save();
+  audit(req, 'admin.reset', { targetType: 'admin', targetId: admin.id, summary: `Reset the password of ${admin.email}` });
+  res.json({ admin, password });
+}
+
 async function remove(req, res) {
   if (String(req.admin._id) === req.params.id) throw ApiError.badRequest('You cannot remove yourself');
   const admin = await Admin.findById(req.params.id).catch(() => null);
@@ -71,4 +87,4 @@ async function cancelCommand(req, res) {
   res.json({ ok: true });
 }
 
-module.exports = { list, create, remove, auditLog, commands, cancelCommand };
+module.exports = { list, create, resetPassword, remove, auditLog, commands, cancelCommand };

@@ -24,6 +24,7 @@ const NAV = [
     ['/commands', 'Command queue', ListChecks],
     ['/admins', 'Admins', ShieldCheck],
     ['/audit', 'Audit log', ScrollText],
+    ['/account', 'My account', KeyRound],
   ]],
 ];
 
@@ -139,7 +140,7 @@ export default function Layout() {
         <div className="sidebar-foot">
           <Avatar name={admin.name} email={admin.email} />
           <div className="who grow"><div><b>{admin.name}</b><span>{admin.role === 'admin' ? 'Administrator' : 'Viewer'}</span></div></div>
-          <NavLink to="/account" className="btn ghost icon" title="Change password"><KeyRound size={16} /></NavLink>
+          <NavLink to="/account" className="btn ghost icon" title="My account and password"><KeyRound size={16} /></NavLink>
           <button className="btn ghost icon" onClick={logout} title="Sign out"><LogOut size={16} /></button>
         </div>
       </aside>

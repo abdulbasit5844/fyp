@@ -366,6 +366,73 @@ test('viewers can look but not change anything', opts, async () => {
   assert.equal((await call(dashBase, 'GET', '/api/admin/audit', { cookie: viewer })).body.total > 5, true);
 });
 
+test('admin passwords: change, recovery code and reset by another admin', opts, async () => {
+  const email = 'forgetful@dashboard.test';
+  const login = (password) => call(dashBase, 'POST', '/api/auth/login', { body: { email, password } });
+  const session = (r) => r.headers.get('set-cookie').split(';')[0];
+  const me = async (c) => (await call(dashBase, 'GET', '/api/auth/me', { cookie: c })).status;
+  const reset = (body) => call(dashBase, 'POST', '/api/auth/reset-password', { body: { email, ...body } });
+
+  let r = await admin('POST', '/api/admin/admins', { body: { name: 'Forgetful', email, role: 'admin' } });
+  const { id } = r.body.admin;
+  const first = r.body.password;
+  const here = session(await login(first));
+  const elsewhere = session(await login(first));
+
+  // Changing it needs the current one, keeps this browser in and signs the others out.
+  const change = (currentPassword) => call(dashBase, 'POST', '/api/auth/password', { cookie: here, body: { currentPassword, newPassword: 'second-password' } });
+  assert.equal((await change('nope')).status, 400);
+  r = await change(first);
+  assert.equal(r.status, 200);
+  const current = session(r);
+  assert.equal(await me(current), 200);
+  assert.equal(await me(here), 401);
+  assert.equal(await me(elsewhere), 401);
+
+  // Recovery code: needs the password to create, and is never sent back later.
+  const newCode = (currentPassword) => call(dashBase, 'POST', '/api/auth/recovery-code', { cookie: current, body: { currentPassword } });
+  assert.equal((await newCode('nope')).status, 400);
+  r = await newCode('second-password');
+  assert.equal(r.status, 201);
+  const { code } = r.body;
+  assert.match(code, /^([0-9A-Z]{5}-){3}[0-9A-Z]{5}$/);
+  const listed = JSON.stringify((await admin('GET', '/api/admin/admins')).body);
+  assert.ok(!/hash|sessionVersion/i.test(listed));
+
+  // Forgot password: wrong details look the same; a short password does not use the code up.
+  r = await reset({ code: 'AAAAA-AAAAA-AAAAA-AAAAA', newPassword: 'third-password' });
+  const unknown = await reset({ email: 'nobody@dashboard.test', code, newPassword: 'third-password' });
+  assert.deepEqual([r.status, r.body], [unknown.status, unknown.body]);
+  assert.equal(r.status, 400);
+  assert.equal((await reset({ email: { $gt: '' }, code: { $gt: '' }, newPassword: 'third-password' })).status, 400);
+  assert.equal((await reset({ code, newPassword: 'short' })).status, 400);
+  // Five wrong sign-ins lock the account; the code also unlocks it. Typed without dashes, in lower case.
+  for (let i = 0; i < 5; i++) await login('wrong');
+  assert.equal((await login('second-password')).status, 423);
+  assert.equal((await reset({ code: code.replace(/-/g, ' ').toLowerCase(), newPassword: 'third-password' })).status, 200);
+  assert.equal(await me(current), 401);
+  assert.equal((await login('second-password')).status, 401);
+  const third = session(await login('third-password'));
+  assert.equal((await reset({ code, newPassword: 'fourth-password' })).status, 400, 'a code works once');
+
+  // Another admin resets it: old password, sessions and recovery code all stop working.
+  const spare = (await call(dashBase, 'POST', '/api/auth/recovery-code', { cookie: third, body: { currentPassword: 'third-password' } })).body.code;
+  r = await admin('POST', `/api/admin/admins/${id}/reset-password`);
+  assert.equal(r.status, 200);
+  assert.equal(await me(third), 401);
+  assert.equal((await login('third-password')).status, 401);
+  assert.equal((await login(r.body.password)).status, 200);
+  assert.equal((await reset({ code: spare, newPassword: 'fourth-password' })).status, 400);
+
+  // Not for yourself, and not for viewers.
+  const self = (await admin('GET', '/api/auth/me')).body.admin.id;
+  assert.equal((await admin('POST', `/api/admin/admins/${self}/reset-password`)).status, 400);
+  r = await admin('POST', '/api/admin/admins', { body: { name: 'Viewer 2', email: 'viewer2@dashboard.test', role: 'viewer' } });
+  r = await call(dashBase, 'POST', '/api/auth/login', { body: { email: 'viewer2@dashboard.test', password: r.body.password } });
+  assert.equal((await call(dashBase, 'POST', `/api/admin/admins/${id}/reset-password`, { cookie: session(r) })).status, 403);
+  await admin('DELETE', `/api/admin/admins/${id}`);
+});
+
 test('unlinking a car and deleting accounts reach the unit', opts, async () => {
   let r = await admin('DELETE', `/api/devices/${s.device}`);
   assert.equal(r.status, 202);

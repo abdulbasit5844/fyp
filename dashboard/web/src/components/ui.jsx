@@ -197,12 +197,31 @@ export function Confirm({ open, onClose, title, message, confirmLabel = 'Confirm
   );
 }
 
+// navigator.clipboard only exists over HTTPS or on localhost; the dashboard on
+// the Pi is plain HTTP, so fall back to copying a selection.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const el = document.createElement('textarea');
+    el.value = text;
+    el.style.position = 'fixed';
+    el.style.opacity = '0';
+    document.body.appendChild(el);
+    el.select();
+    const ok = document.execCommand('copy');
+    el.remove();
+    return ok;
+  }
+}
+
 export function CopyBox({ value }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="secret">
       <span>{value}</span>
-      <button className="btn sm" onClick={() => { navigator.clipboard?.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+      <button className="btn sm" type="button" onClick={async () => { if (await copyText(value)) { setCopied(true); setTimeout(() => setCopied(false), 1500); } }}>
         {copied ? <Check size={14} /> : <Copy size={14} />}{copied ? 'Copied' : 'Copy'}
       </button>
     </div>

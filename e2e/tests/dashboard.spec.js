@@ -90,6 +90,47 @@ test.describe('Admin dashboard', () => {
     await eventually(async () => Boolean(await signIn(user.email)));
   });
 
+  test('a forgotten admin password: reset by another admin, then with a recovery code', async ({ adminPage: page, browser }) => {
+    const email = 'forgot@e2e.test';
+    // Another admin adds the account, then resets its password.
+    await page.goto(`${env().dash}/admins`);
+    await page.getByRole('button', { name: 'Add admin' }).click();
+    await page.locator('.modal input').first().fill('Forgetful Admin');
+    await page.locator('.modal input[type=email]').fill(email);
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.locator('tr', { hasText: email }).getByRole('button', { name: 'Reset password' }).click();
+    await page.locator('.modal').getByRole('button', { name: 'Reset password' }).click();
+    const password = await page.locator('.secret span').innerText();
+
+    // They sign in in their own browser and create a recovery code.
+    const context = await browser.newContext();
+    const mine = await context.newPage();
+    await mine.goto(env().dash);
+    await mine.getByLabel('Email').fill(email);
+    await mine.getByLabel('Password').fill(password);
+    await mine.getByRole('button', { name: 'Sign in' }).click();
+    await mine.getByRole('link', { name: 'My account', exact: true }).click();
+    await mine.getByLabel('Your password').fill(password);
+    await mine.getByRole('button', { name: 'Create recovery code' }).click();
+    const code = await mine.locator('.secret span').innerText();
+    await mine.getByTitle('Sign out').click();
+
+    // Forgot password?
+    await mine.getByRole('button', { name: 'Forgot password?' }).click();
+    await mine.getByLabel('Email').fill(email);
+    await mine.getByLabel('Recovery code').fill(code);
+    await mine.getByLabel('New password (10+ characters)').fill('a-brand-new-password');
+    await mine.getByLabel('New password again').fill('a-brand-new-password');
+    await mine.getByRole('button', { name: 'Set new password' }).click();
+    await expect(mine.getByText('Password changed. Sign in with your new password.')).toBeVisible();
+    await mine.getByLabel('Password').fill('a-brand-new-password');
+    await mine.getByRole('button', { name: 'Sign in' }).click();
+    // Back where they were before signing out; the code is used up.
+    await expect(mine.getByText('You have no recovery code yet.')).toBeVisible();
+    await context.close();
+  });
+
   test('moving between pages from the sidebar always shows the page (regression)', async ({ adminPage: page }) => {
     await page.goto(env().dash);
     for (const [link, heading] of [['Users', 'Users'], ['Safety events', 'Safety events'], ['Vehicle units', 'Vehicle units'],

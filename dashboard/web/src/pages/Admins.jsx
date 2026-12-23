@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ShieldCheck, UserPlus, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { KeyRound, ShieldCheck, UserPlus, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useApi } from '../lib/hooks';
 import { useAuth, canEdit } from '../lib/auth';
@@ -16,6 +17,7 @@ export default function Admins() {
   const [formError, setFormError] = useState(null);
   const [created, setCreated] = useState(null);
   const [removing, setRemoving] = useState(null);
+  const [resetting, setResetting] = useState(null);
 
   const create = async (e) => {
     e.preventDefault();
@@ -45,7 +47,15 @@ export default function Admins() {
                   <td><div className="who"><Avatar name={a.name} email={a.email} /><div><b>{a.name} {a.id === admin.id && <span className="faint">(you)</span>}</b><span>{a.email}</span></div></div></td>
                   <td><Badge kind={a.role === 'admin' ? 'b-info' : 'b-dim'}><ShieldCheck size={11} /> {a.role === 'admin' ? 'Administrator' : 'Viewer'}</Badge></td>
                   <td className="muted">{ago(a.lastLoginAt)}</td>
-                  <td className="right">{edit && a.id !== admin.id && <button className="btn sm ghost" onClick={() => setRemoving(a)}><Trash2 size={13} /> Remove</button>}</td>
+                  <td className="right">
+                    {a.id === admin.id && <Link className="btn sm ghost" to="/account"><KeyRound size={13} /> Change password</Link>}
+                    {edit && a.id !== admin.id && (
+                      <>
+                        <button className="btn sm ghost" onClick={() => setResetting(a)}><KeyRound size={13} /> Reset password</button>
+                        <button className="btn sm ghost" onClick={() => setRemoving(a)}><Trash2 size={13} /> Remove</button>
+                      </>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -66,10 +76,13 @@ export default function Admins() {
       </Modal>
       <Modal open={Boolean(created)} onClose={() => setCreated(null)}>
         <h2>Password for {created?.admin.name}</h2>
-        <p>Give them this password for <b>{created?.admin.email}</b>. It is not shown again.</p>
+        <p>Give them this password for <b>{created?.admin.email}</b>. It is not shown again. They can change it under My account.</p>
         <CopyBox value={created?.password || ''} />
         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 18 }}><button className="btn primary" onClick={() => setCreated(null)}>Done</button></div>
       </Modal>
+      <Confirm open={Boolean(resetting)} onClose={() => setResetting(null)} title={`Reset ${resetting?.name}'s password?`} confirmLabel="Reset password"
+        message="They get a new generated password. Their old password and recovery code stop working, and they are signed out everywhere."
+        onConfirm={async () => { setCreated(await api(`/admin/admins/${resetting.id}/reset-password`, { method: 'POST' })); reload(); }} />
       <Confirm open={Boolean(removing)} onClose={() => setRemoving(null)} title={`Remove ${removing?.name}?`} danger confirmLabel="Remove"
         message="They can no longer sign in to the dashboard."
         onConfirm={async () => { await api(`/admin/admins/${removing.id}`, { method: 'DELETE' }); toast('Removed'); reload(); }} />

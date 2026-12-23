@@ -262,6 +262,7 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; }
 .login { width: min(420px, 100%); padding: 34px; }
 .login h1 { margin: 18px 0 4px; font-size: 24px; }
 .err { color: #fca5a5; font-size: 13px; background: rgba(248,113,113,0.1); border: 1px solid rgba(248,113,113,0.3); padding: 10px 12px; border-radius: 10px; }
+.ok-note { color: #86efac; font-size: 13px; background: rgba(74,222,128,0.1); border: 1px solid rgba(74,222,128,0.3); padding: 10px 12px; border-radius: 10px; }
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }

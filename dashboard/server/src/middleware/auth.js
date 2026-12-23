@@ -7,7 +7,7 @@ const { Admin, Site } = require('../models');
 const COOKIE = 'dms_admin';
 
 function setSession(res, admin) {
-  const token = jwt.sign({ sub: admin.id, role: admin.role }, config.jwtSecret, { expiresIn: config.sessionTtlSec });
+  const token = jwt.sign({ sub: admin.id, role: admin.role, v: admin.sessionVersion || 0 }, config.jwtSecret, { expiresIn: config.sessionTtlSec });
   res.cookie(COOKIE, token, {
     httpOnly: true,
     sameSite: 'strict', // with the JSON-only API this also stops cross-site form posts
@@ -33,6 +33,9 @@ async function requireAdmin(req, res, next) {
   }
   const admin = await Admin.findById(payload.sub);
   if (!admin) throw ApiError.unauthorized();
+  if ((payload.v || 0) !== (admin.sessionVersion || 0)) {
+    throw ApiError.unauthorized('Your password was changed. Please sign in again.');
+  }
   req.admin = admin;
   next();
 }

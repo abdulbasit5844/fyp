@@ -13,6 +13,7 @@ router.post('/sites/:id/rotate-key', requireEditor, sites.rotate);
 
 router.get('/admins', admins.list);
 router.post('/admins', requireEditor, admins.create);
+router.post('/admins/:id/reset-password', requireEditor, admins.resetPassword);
 router.delete('/admins/:id', requireEditor, admins.remove);
 
 router.get('/commands', admins.commands);
