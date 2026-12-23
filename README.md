@@ -268,9 +268,3 @@ then point each unit's `DASHBOARD_URL` at it.
 * This is a prototype that assists the driver. It is not a certified medical or safety device.
 * Poor light, glare, sunglasses, face masks or a turned head make detection less accurate.
 * Escalation messages need the Pi to have internet; without it they wait and are retried for up to 6 hours.
-
-## Not built yet
-
-* Unauthorized occupant detection while parked (FR4.1) and key-left-inside (FR4.2) need engine/door
-  signals and an object-detection model.
-* Mobile push on the Flutter side needs a Firebase project (`firebase_messaging`; on iPhone also an APNs key).
